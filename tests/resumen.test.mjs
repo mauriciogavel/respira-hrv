@@ -66,8 +66,8 @@ test('comparar: entre excluye adaptativas y parciales; pocosDatos', () => {
   const r = compararColores(sesiones, [], { fuente: 'entre' });
   assert.deepEqual(r.map((x) => x.color), ['Rojo', 'Azul']);
   assert.equal(r[0].n, 2);
-  assert.deepEqual(r[0].coherencia, { media: 50, min: 40, max: 60 });
-  assert.deepEqual(r[0].rmssd, { media: 40, min: 30, max: 50 });
+  assert.deepEqual(r[0].coherencia, { media: 50, min: 40, max: 60, n: 2, pocosDatos: true });
+  assert.deepEqual(r[0].rmssd, { media: 40, min: 30, max: 50, n: 2, pocosDatos: true });
   assert.equal(r[0].hex, '#ff1f1f');
   assert.equal(r[0].pocosDatos, true);
   const con = compararColores(sesiones, [], { fuente: 'entre', incluirAdaptativas: true });
@@ -92,9 +92,37 @@ test('comparar: color sin valores válidos → nulls; orden con personalizados',
   const sesiones = [cs('a', custom, null, null), cs('b', azul, 50, 20), cs('c', rojo, 10, null)];
   const r = compararColores(sesiones, [], { fuente: 'entre' });
   assert.deepEqual(r.map((x) => x.color), ['Rojo', 'Azul', 'Mío']);
-  assert.deepEqual(r[2].coherencia, { media: null, min: null, max: null });
-  assert.deepEqual(r[2].rmssd, { media: null, min: null, max: null });
+  assert.deepEqual(r[2].coherencia, { media: null, min: null, max: null, n: 0, pocosDatos: true });
+  assert.deepEqual(r[2].rmssd, { media: null, min: null, max: null, n: 0, pocosDatos: true });
   assert.equal(r[2].n, 1);
-  assert.deepEqual(r[0].rmssd, { media: null, min: null, max: null });
+  assert.deepEqual(r[0].rmssd, { media: null, min: null, max: null, n: 0, pocosDatos: true });
   assert.equal(r[0].coherencia.media, 10);
+});
+
+test('comparar: pocosDatos por métrica según valores válidos', () => {
+  const sesiones = [1, 2, 3, 4, 5].map((i) => cs('s' + i, rojo, 50 + i, i <= 2 ? 30 + i : null));
+  const [r] = compararColores(sesiones, [], { fuente: 'entre' });
+  assert.equal(r.n, 5);
+  assert.equal(r.coherencia.n, 5);
+  assert.equal(r.coherencia.pocosDatos, false);
+  assert.equal(r.rmssd.n, 2);
+  assert.equal(r.rmssd.pocosDatos, true);
+  assert.equal(r.pocosDatos, true);
+});
+
+test('comparar: segmento dentro con métricas null', () => {
+  const sesiones = [ses({ id: 'b1', tipo: 'bloques' })];
+  const segs = [sg('b1', rojo, null, null), sg('b1', rojo, 60, 40)];
+  const [r] = compararColores(sesiones, segs, { fuente: 'dentro' });
+  assert.equal(r.n, 2);
+  assert.equal(r.coherencia.n, 1);
+  assert.equal(r.coherencia.media, 60);
+  assert.equal(r.rmssd.n, 1);
+});
+
+test('comparar: hex en mayúsculas y minúsculas se agrupa', () => {
+  const sesiones = [cs('a', { nombre: 'Rojo', hex: '#FF1F1F' }, 40, 30), cs('b', rojo, 60, 50)];
+  const r = compararColores(sesiones, [], { fuente: 'entre' });
+  assert.equal(r.length, 1);
+  assert.equal(r[0].n, 2);
 });

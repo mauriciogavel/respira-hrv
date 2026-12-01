@@ -5,8 +5,9 @@ const num = (x) => typeof x === 'number' && Number.isFinite(x);
 
 function estadisticas(valores) {
   const v = valores.filter(num);
-  if (!v.length) return { media: null, min: null, max: null };
-  return { media: v.reduce((s, x) => s + x, 0) / v.length, min: Math.min(...v), max: Math.max(...v) };
+  const n = v.length;
+  if (!n) return { media: null, min: null, max: null, n, pocosDatos: true };
+  return { media: v.reduce((s, x) => s + x, 0) / n, min: Math.min(...v), max: Math.max(...v), n, pocosDatos: n < 5 };
 }
 
 export function compararColores(sesiones, segmentos, { fuente = 'ambas', incluirAdaptativas = false } = {}) {
@@ -33,14 +34,18 @@ export function compararColores(sesiones, segmentos, { fuente = 'ambas', incluir
   }
   const orden = (hex) => ESPECTRO.findIndex((c) => c.hex.toLowerCase() === hex.toLowerCase());
   return [...grupos.values()]
-    .map((g) => ({
-      color: g.color,
-      hex: g.hex,
-      n: g.pts.length,
-      coherencia: estadisticas(g.pts.map((p) => p.coherencia)),
-      rmssd: estadisticas(g.pts.map((p) => p.rmssd)),
-      pocosDatos: g.pts.length < 5,
-    }))
+    .map((g) => {
+      const coherencia = estadisticas(g.pts.map((p) => p.coherencia));
+      const rmssd = estadisticas(g.pts.map((p) => p.rmssd));
+      return {
+        color: g.color,
+        hex: g.hex,
+        n: g.pts.length,
+        coherencia,
+        rmssd,
+        pocosDatos: coherencia.pocosDatos || rmssd.pocosDatos,
+      };
+    })
     .sort((a, b) => {
       const ia = orden(a.hex), ib = orden(b.hex);
       if (ia >= 0 && ib >= 0) return ia - ib;
