@@ -1,0 +1,368 @@
+// Motor de sesión sin DOM: reloj de latidos, métricas por segundo, segmentos,
+// guía sin saltos, ritmo adaptativo y guardado. Se prueba en Node.
+import { crearFiltro, rmssd, coherencia, nivelCoherencia } from './calc.js';
+import { faseGuia, planSesion, metricasSegmento, elegirRitmo } from './guia.js';
+import { crearAdaptativo } from './adaptativo.js';
+import { resumenSesion } from './resumen.js';
+
+const SALTO_RELOJ_S = 3;      // atraso del reloj de latidos que se corrige con la hora real
+const RR_MAX_RELOJ = 3000;    // R-R mayores no suman al reloj (como respiracion.py)
+const VENTANA_RMSSD = 60;
+const VENTANA_SERIE = 120;    // como `serie` en respiracion.py; coherencia() recorta a 64 s
+const MIN_RMSSD = 10;         // latidos mínimos para dar RMSSD (como respiracion.py)
+const GUARDAR_CADA_S = 10;
+const MARGEN_CALIBRACION = 0.25;
+
+/**
+ * Crea una sesión.
+ * opts: {tipo, minutos, color, colores, ritmo, adaptativo, persona, datos, ahora, rng, id, fabricaAdaptativo}
+ * `ahora()` devuelve milisegundos (reloj de pared). `datos` es el objeto de abrirDatos().
+ */
+export function crearSesion({
+  tipo, minutos = 5, color = null, colores = null, ritmo = 6, adaptativo = false, persona = '',
+  datos, ahora = () => Date.now(), rng = Math.random, id, fabricaAdaptativo = crearAdaptativo,
+}) {
+  const opcionesPlan = tipo === 'color' ? { minutos, color, ritmo }
+    : tipo === 'bloques' ? { colores, ritmo } : { minutos };
+  const plan = planSesion(tipo, opcionesPlan, rng);
+  const duracion = plan[plan.length - 1].fin_s;
+  const conRitmoSesion = tipo === 'color' || tipo === 'bloques';
+  const esAdaptativa = tipo === 'color' && !!adaptativo;
+  const creada = ahora();
+
+  const sesion = {
+    id: id ?? `${new Date(creada).toISOString()}_${tipo}`,
+    persona,
+    fecha: new Date(creada).toISOString(),
+    tipo,
+    color: tipo === 'color' ? color : null,
+    colores: tipo === 'bloques' ? plan.filter((s) => s.medir).map((s) => s.color) : null,
+    ritmo: conRitmoSesion ? ritmo : null,
+    adaptativo: esAdaptativa,
+    minutosPlan: duracion / 60,
+    minutos: 0,
+    parcial: false,
+    coherenciasPorSegundo: [],
+    huecos: [],
+    cambiosRitmo: [],
+    resumen: null,
+  };
+
+  const filtro = crearFiltro();
+  const adapt = esAdaptativa ? fabricaAdaptativo(ritmo) : null;
+  const latidos = [];
+  const aceptados = [];
+  let porGuardar = [];
+
+  let t0 = null;            // ms de pared del inicio
+  let reloj = 0;            // s, reloj de latidos
+  let ultimoPulso = null;
+  const m = { rmssd: null, coherencia: null, ritmoPico: null };
+  let sigSegundo = 1;
+  let sigGuardado = GUARDAR_CADA_S;
+
+  // guía: acumulador de fase en ciclos
+  let fase = 0;
+  let tGuia = 0;
+  let ritmoGuia = null;
+  let pendiente = null;
+
+  let terminada = false;
+  let promesaFin = null;
+  let cola = Promise.resolve();
+  let registrada = false;
+  let errorGuardado = null;
+  let resolverFin, rechazarFin;
+  const fin = new Promise((ok, mal) => { resolverFin = ok; rechazarFin = mal; });
+  fin.catch(() => {}); // quien la espere verá el error; sin aviso de promesa sin manejar
+
+  const tiempo = () => (t0 === null ? 0 : (ahora() - t0) / 1000);
+
+  function indiceEn(t) {
+    for (let i = 0; i < plan.length; i++) if (t < plan[i].fin_s) return i;
+    return plan.length - 1;
+  }
+
+  const ritmoBase = (seg) => (conRitmoSesion ? ritmo : seg.ritmo);
+
+  function avanzar(t) {
+    if (t <= tGuia) return;
+    const seg = plan[indiceEn(t)];
+    const base = ritmoBase(seg);
+    let dt = t - tGuia;
+    tGuia = t;
+    if (base === null) { ritmoGuia = null; pendiente = null; fase = 0; return; }
+    if (ritmoGuia === null) {               // la guía arranca al inicio del segmento, en Inhala
+      ritmoGuia = base;
+      fase = 0;
+      dt = Math.min(dt, t - seg.inicio_s);
+    } else if (!esAdaptativa) {
+      ritmoGuia = base;
+    }
+    if (pendiente !== null) {               // el cambio entra al final de la exhalación
+      const dtHasta = (Math.floor(fase) + 1 - fase) * 60 / ritmoGuia;
+      if (dt >= dtHasta) {
+        fase = Math.floor(fase) + 1;
+        dt -= dtHasta;
+        ritmoGuia = pendiente;
+        pendiente = null;
+        sesion.cambiosRitmo.push({ t: t - dt, ritmo: ritmoGuia });
+      }
+    }
+    fase += dt * ritmoGuia / 60;
+  }
+
+  /** Estado de la guía en este momento, o null si no hay guía. */
+  function guia() {
+    const seg = plan[indiceEn(tGuia)];
+    const base = ritmoBase(seg);
+    if (base === null) return null;
+    const r = ritmoGuia ?? base;
+    return { ...faseGuia((fase % 1) * 60 / r, r), ritmo: r };
+  }
+
+  function iniciar() {
+    if (t0 === null) t0 = ahora();
+  }
+
+  function recibir(pulso, rrLista) {
+    if (terminada) return;
+    iniciar();
+    const pared = tiempo();
+    avanzar(pared);
+    if (pared - reloj > SALTO_RELOJ_S) {
+      sesion.huecos.push({ desde: reloj, hasta: pared });
+      reloj = pared;
+    }
+    ultimoPulso = pulso;
+    const seg = plan[indiceEn(pared)];
+    const g = guia();
+    for (const rr of rrLista || []) {
+      if (rr <= RR_MAX_RELOJ) reloj += rr / 1000;
+      const aceptado = filtro(rr);
+      const l = {
+        sesionId: sesion.id, t: reloj, rr, aceptado, pulso,
+        fase: g ? g.fase : 'libre', color: seg.color.hex, ritmo: g ? g.ritmo : null,
+      };
+      latidos.push(l);
+      porGuardar.push(l);
+      if (aceptado) aceptados.push(l);
+    }
+  }
+
+  function guardarPendientes() {
+    if (!porGuardar.length) return cola;
+    const lote = porGuardar;
+    porGuardar = [];
+    cola = cola
+      .then(async () => {
+        if (!registrada) {
+          await datos.guardarSesion({ ...sesion, parcial: true, enCurso: true });
+          registrada = true;
+        }
+        await datos.agregarLatidos(sesion.id, lote);
+        errorGuardado = null;
+      })
+      .catch((e) => {
+        porGuardar = lote.concat(porGuardar); // se reintenta en el próximo guardado
+        errorGuardado = e;
+      });
+    return cola;
+  }
+
+  function porSegundo(s, pared) {
+    const fresco = pared - reloj <= SALTO_RELOJ_S;
+    if (fresco && aceptados.length) {
+      const desde = reloj - VENTANA_SERIE;
+      let i = aceptados.length;
+      while (i > 0 && aceptados[i - 1].t >= desde) i--;
+      const serie = aceptados.slice(i);
+      const r60 = serie.filter((l) => l.t >= reloj - VENTANA_RMSSD).map((l) => l.rr);
+      m.rmssd = r60.length >= MIN_RMSSD ? rmssd(r60) : null;
+      const c = coherencia(serie.map((l) => l.t), serie.map((l) => l.rr));
+      m.coherencia = c ? c.pct : null;
+      m.ritmoPico = c ? c.ritmoPico : null;
+      if (c) sesion.coherenciasPorSegundo.push(c.pct);
+    } else {
+      m.rmssd = null; m.coherencia = null; m.ritmoPico = null;
+    }
+    if (adapt && plan[indiceEn(s)].ritmo !== null) {
+      const r = adapt.evaluar(s, m.coherencia);
+      if (r !== (pendiente ?? ritmoGuia)) pendiente = r === ritmoGuia ? null : r;
+    }
+    if (s >= sigGuardado) {
+      sigGuardado = s + GUARDAR_CADA_S;
+      guardarPendientes();
+    }
+  }
+
+  /** Llamar a menudo (cada fotograma y con un temporizador): avanza la guía, mide y termina sola. */
+  function tic() {
+    if (terminada || t0 === null) return;
+    const pared = tiempo();
+    avanzar(Math.min(pared, duracion));
+    const s = Math.floor(pared);
+    if (s >= sigSegundo) {
+      sigSegundo = s + 1;
+      porSegundo(s, pared);
+    }
+    if (pared >= duracion) terminar(false);
+  }
+
+  async function cerrar(parcial, tFin) {
+    sesion.parcial = !!parcial;
+    sesion.minutos = Math.round(tFin / 6) / 10;
+    sesion.duracion_s = Math.round(tFin * 10) / 10;
+    if (esAdaptativa) sesion.ritmoFinal = ritmoGuia ?? ritmo;
+    if (!latidos.length) return { guardada: false, sesion, segmentos: [], calibracion: null };
+
+    await guardarPendientes();
+    if (porGuardar.length) throw errorGuardado || new Error('No se pudieron guardar los latidos');
+
+    const segmentos = plan
+      .filter((g) => g.medir && g.fin_s <= tFin + 1e-6)
+      .map((g) => ({ sesionId: sesion.id, ...g, metricas: metricasSegmento(latidos, g) }));
+    if (segmentos.length) await datos.guardarSegmentos(segmentos);
+
+    let calibracion = null;
+    if (tipo === 'calibracion') {
+      const resultados = segmentos.filter((g) => g.ritmo !== null).map((g) => ({
+        ritmo: g.ritmo, coherencia: g.metricas.coherencia, amplitud: g.metricas.amplitud,
+      }));
+      const valida = !parcial && resultados.some((r) => r.coherencia !== null);
+      const elegido = valida ? elegirRitmo(resultados) : null;
+      let anterior = null;
+      if (valida) {
+        await datos.guardarMiRitmo(persona, elegido, sesion.fecha);
+        anterior = (await datos.miRitmo(persona)).anterior;
+      }
+      const coincide = anterior ? Math.abs(anterior.ritmo - elegido) <= MARGEN_CALIBRACION + 1e-9 : null;
+      calibracion = { resultados, elegido, guardado: valida, anterior, coincide };
+      sesion.calibracion = calibracion;
+    }
+
+    sesion.resumen = resumenSesion(sesion, latidos, segmentos);
+    await datos.guardarSesion(sesion);
+    return { guardada: true, sesion, segmentos, calibracion };
+  }
+
+  /** Termina la sesión. Con el botón Terminar es parcial. Devuelve siempre la misma promesa. */
+  function terminar(parcial = true) {
+    if (promesaFin) return promesaFin;
+    terminada = true;
+    const tFin = Math.min(tiempo(), duracion);
+    promesaFin = cerrar(parcial, tFin);
+    promesaFin.then(resolverFin, rechazarFin);
+    return promesaFin;
+  }
+
+  function estado() {
+    const t = Math.min(tiempo(), duracion);
+    const indice = indiceEn(t);
+    const segmento = plan[indice];
+    let bloque = null;
+    if (tipo === 'bloques') {
+      const medidos = plan.filter((g) => g.medir);
+      const actual = medidos.filter((g) => g.inicio_s <= t).length;
+      bloque = { actual, total: medidos.length, faltan: medidos.length - actual };
+    }
+    const g = guia();
+    return {
+      iniciada: t0 !== null,
+      terminada,
+      t,
+      duracion,
+      restante: duracion - t,
+      indice,
+      segmento,
+      enPausa: tipo === 'bloques' && !segmento.medir,
+      bloque,
+      ritmo: g ? g.ritmo : null,
+      pulso: ultimoPulso,
+      rmssd: m.rmssd,
+      coherencia: m.coherencia,
+      ritmoPico: m.ritmoPico,
+      nivel: nivelCoherencia(m.coherencia),
+      errorGuardado: errorGuardado ? String(errorGuardado.message || errorGuardado) : null,
+    };
+  }
+
+  /** Pulso latido a latido de los últimos `segundos` (solo aceptados). */
+  function curva(segundos = 60) {
+    const desde = reloj - segundos;
+    const out = [];
+    for (let i = aceptados.length - 1; i >= 0 && aceptados[i].t >= desde; i--) {
+      out.push({ t: aceptados[i].t, pulso: 60000 / aceptados[i].rr });
+    }
+    return out.reverse();
+  }
+
+  return {
+    sesion,
+    plan,
+    duracion,
+    latidos,
+    fin,
+    iniciar,
+    recibir,
+    tic,
+    tiempo,
+    guia,
+    estado,
+    curva,
+    terminar,
+    guardando: () => cola,
+    get terminada() { return terminada; },
+  };
+}
+
+/** La línea base completa más reciente (las sesiones vienen de la más nueva a la más vieja). */
+export function ultimaLineaBase(sesiones, excluirId = null) {
+  const ord = [...sesiones].sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0));
+  return ord.find((s) => s.tipo === 'linea-base' && !s.parcial && s.resumen && s.id !== excluirId) || null;
+}
+
+// --- filas para exportar ------------------------------------------------------
+
+const num = (x) => typeof x === 'number' && Number.isFinite(x);
+const red = (x, d) => (num(x) ? Number(x.toFixed(d)) : '');
+
+export const columnasSegmentos = ['sesion_id', 'fecha', 'persona', 'tipo_sesion', 'etiqueta', 'color', 'hex',
+  'ritmo', 'inicio_s', 'fin_s', 'medir', 'pulso_medio', 'rmssd_ms', 'coherencia', 'amplitud', 'latidos'];
+
+export function filaSegmento(g, sesion = {}) {
+  const mt = g.metricas || {};
+  return {
+    sesion_id: g.sesionId,
+    fecha: sesion.fecha ?? '',
+    persona: sesion.persona ?? '',
+    tipo_sesion: sesion.tipo ?? '',
+    etiqueta: g.etiqueta ?? '',
+    color: g.color?.nombre ?? '',
+    hex: g.color?.hex ?? '',
+    ritmo: g.ritmo ?? '',
+    inicio_s: g.inicio_s,
+    fin_s: g.fin_s,
+    medir: g.medir ? 1 : 0,
+    pulso_medio: red(mt.pulso, 0),
+    rmssd_ms: red(mt.rmssd, 1),
+    coherencia: red(mt.coherencia, 0),
+    amplitud: red(mt.amplitud, 1),
+    latidos: mt.n ?? '',
+  };
+}
+
+export const columnasLatidos = ['sesion_id', 't_s', 'rr_ms', 'aceptado', 'pulso', 'fase', 'color', 'ritmo'];
+
+export function filaLatido(l) {
+  return {
+    sesion_id: l.sesionId,
+    t_s: red(l.t, 3),
+    rr_ms: red(l.rr, 1),
+    aceptado: l.aceptado ? 1 : 0,
+    pulso: l.pulso ?? '',
+    fase: l.fase ?? '',
+    color: l.color ?? '',
+    ritmo: l.ritmo ?? '',
+  };
+}
