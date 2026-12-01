@@ -43,7 +43,7 @@ test('calibración', () => {
 
 test('bloques intercala gris y sigue el orden del rng', () => {
   const [A, B, C] = [ESPECTRO[1], ESPECTRO[5], ESPECTRO[7]];
-  const p = planSesion('bloques', { colores: [A, B, C], ritmo: 5.5 }, rngCero);
+  const p = planSesion('bloques', { colores: [A, B, C], ritmo: 5.5, version: 1 }, rngCero);
   assert.equal(p.length, 5);
   // rng=0 en Fisher-Yates: [A,B,C] -> [B,C,A]
   assert.deepEqual([p[0], p[2], p[4]].map((s) => s.color.nombre), [B, C, A].map((c) => c.nombre));
@@ -140,4 +140,77 @@ test('metricasSegmento: los segundos sin latidos frescos (banda caída) no cuent
   const conHueco = metricasSegmento(lat, { ...base, fin_s: 200 });   // nada después de 100 s
   const corto = metricasSegmento(lat, { ...base, fin_s: 103 });
   assert.ok(Math.abs(conHueco.coherencia - corto.coherencia) < 1e-9, `${conHueco.coherencia} vs ${corto.coherencia}`);
+});
+
+// --- versión 2 del plan de bloques y medidas nuevas ----------------------------------
+
+const mismoOrden = () => 0.999999;
+
+test('bloques v2: Prepárate 20 s y Observa 10 s antes de cada bloque; dura 30 + 180·n + 60·(n − 1)', () => {
+  const [A, B, C] = [ESPECTRO[1], ESPECTRO[5], ESPECTRO[7]];
+  const p = planSesion('bloques', { colores: [A, B], ritmo: 6 }, mismoOrden);
+  assert.equal(p.at(-1).fin_s, 450);
+  const en = (t) => p.find((g) => g.inicio_s <= t && t < g.fin_s);
+  assert.deepEqual(en(0), { inicio_s: 0, fin_s: 20, ritmo: null, color: GRIS, etiqueta: 'Prepárate', medir: false });
+  assert.deepEqual(en(25), { inicio_s: 20, fin_s: 30, ritmo: null, color: A, etiqueta: 'Observa el color', medir: false, observar: true });
+  assert.deepEqual(en(100), { inicio_s: 30, fin_s: 210, ritmo: 6, color: A, etiqueta: A.nombre, medir: true });
+  assert.deepEqual(en(230), { inicio_s: 210, fin_s: 260, ritmo: null, color: GRIS, etiqueta: 'Pausa', medir: false });
+  assert.deepEqual(en(265), { inicio_s: 260, fin_s: 270, ritmo: null, color: B, etiqueta: 'Observa el color', medir: false, observar: true });
+  assert.deepEqual(en(300), { inicio_s: 270, fin_s: 450, ritmo: 6, color: B, etiqueta: B.nombre, medir: true });
+  p.forEach((g, i) => { if (i) assert.equal(g.inicio_s, p[i - 1].fin_s); });
+  for (const n of [3, 4]) {
+    const q = planSesion('bloques', { colores: [A, B, C, ESPECTRO[9]].slice(0, n), ritmo: 6 });
+    assert.equal(q.at(-1).fin_s, 30 + 180 * n + 60 * (n - 1));
+  }
+  const v1 = planSesion('bloques', { colores: [A, B], ritmo: 6, version: 1 }, mismoOrden);
+  assert.equal(v1.at(-1).fin_s, 420);
+  assert.deepEqual(v1.map((g) => [g.inicio_s, g.fin_s, g.etiqueta]), [[0, 180, A.nombre], [180, 240, 'Pausa'], [240, 420, B.nombre]]);
+});
+
+test('metricasSegmento: campos nuevos con ctx; null sin datos y sin NaN', () => {
+  const seg = { inicio_s: 0, fin_s: 300, ritmo: 6, color: GRIS, etiqueta: '', medir: true };
+  const lat = [];
+  for (let t = 0.5, i = 0; t < 300; i++) {
+    const rr = 1000 + 50 * Math.sin(2 * Math.PI * t / 10) + 10 * Math.sin(i * 2.3);
+    lat.push({ t, rr, aceptado: true });
+    t += rr / 1000;
+  }
+  const sinCtx = metricasSegmento(lat, seg);
+  const viejo = metricasSegmento(lat, seg);
+  for (const k of ['pulso', 'rmssd', 'coherencia', 'amplitud', 'n']) assert.equal(sinCtx[k], viejo[k]);
+  assert.ok(sinCtx.tiempoCoherencia >= 40 && sinCtx.tiempoCoherencia <= 80, `${sinCtx.tiempoCoherencia}`);
+  assert.ok(sinCtx.frenado > 0 && sinCtx.frenado < 100);
+  assert.ok(Number.isFinite(sinCtx.entropia));
+  assert.ok(Number.isFinite(sinCtx.dfaA1));
+  assert.equal(sinCtx.desfase, null);
+  assert.equal(sinCtx.respuesta, null);
+  assert.equal(sinCtx.distraccionesMin, null);
+  assert.equal(sinCtx.reservaVagal, null);
+
+  const guia = [];
+  for (let t = 0; t <= 300; t += 1) guia.push({ t, ciclos: t / 10, ritmo: 6 });
+  const con = metricasSegmento(lat, seg, { guia, marcas: [{ t: 10 }, { t: 100 }, { t: 400 }], tAparicion: 150, rmssdBase: sinCtx.rmssd / 2 });
+  assert.ok(con.desfase && con.desfase.acople > 0.9);
+  assert.ok(con.respuesta && typeof con.respuesta.tipo === 'string');
+  assert.ok(Math.abs(con.distraccionesMin - 2 / 5) < 1e-9);
+  assert.ok(Math.abs(con.reservaVagal - 100) < 1e-9);
+
+  const vacio = metricasSegmento([], seg, { guia, marcas: [], tAparicion: 10, rmssdBase: 20 });
+  assert.equal(vacio.n, 0);
+  for (const k of ['tiempoCoherencia', 'frenado', 'entropia', 'dfaA1', 'desfase', 'respuesta', 'reservaVagal']) {
+    assert.equal(vacio[k], null, k);
+  }
+  assert.equal(vacio.distraccionesMin, 0);
+});
+
+test('metricasSegmento: usa tr si los latidos la traen', () => {
+  const seg = { inicio_s: 0, fin_s: 200, ritmo: 6, color: GRIS, etiqueta: '', medir: true };
+  const lat = [];
+  for (let t = 0.5; t < 200; t += 0.5) lat.push({ t, tr: t - 2.5, rr: 1000 + 50 * Math.sin(2 * Math.PI * (t - 2.5) / 10), aceptado: true });
+  const guia = [];
+  for (let t = 0; t <= 200; t += 1) guia.push({ t, ciclos: t / 10, ritmo: 6 });
+  const conTr = metricasSegmento(lat, seg, { guia });
+  const sinTr = metricasSegmento(lat.map(({ tr, ...l }) => l), seg, { guia });
+  assert.ok(conTr.desfase && sinTr.desfase);
+  assert.ok(Math.abs(conTr.desfase.segundos - sinTr.desfase.segundos) > 1, `${conTr.desfase.segundos} vs ${sinTr.desfase.segundos}`);
 });

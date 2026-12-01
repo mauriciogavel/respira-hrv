@@ -4,6 +4,7 @@ import { crearSesion, ultimaLineaBase, filaSegmento, filaLatido, columnasSegment
   reconstruirPlan, reconciliarSesion, reconciliarAbandonadas, decidirCalibracion } from '../js/sesion.js';
 import { crearDatosMemoria, datosDeSesion } from '../js/datos-memoria.js';
 import { crearFiltro, rmssd } from '../js/calc.js';
+import { faseGuia, planSesion } from '../js/guia.js';
 import { ESPECTRO, GRIS } from '../js/colores.js';
 
 const ROJO = ESPECTRO[1];
@@ -125,7 +126,7 @@ test('latidos: filtro de artefactos y campos guardados', () => {
   const f = crearFiltro();
   assert.deepEqual(ctx.s.latidos.map((l) => l.aceptado), rrs.map((rr) => f(rr)));
   const l = ctx.s.latidos[0];
-  assert.deepEqual(Object.keys(l).sort(), ['aceptado', 'color', 'fase', 'pulso', 'ritmo', 'rr', 'sesionId', 't']);
+  assert.deepEqual(Object.keys(l).sort(), ['aceptado', 'color', 'fase', 'llegada', 'pulso', 'ritmo', 'rr', 'sesionId', 't']);
   assert.equal(l.sesionId, ctx.s.sesion.id);
   assert.equal(l.color, ROJO.hex);
   assert.equal(l.ritmo, 6);
@@ -174,7 +175,7 @@ test('cada segundo: sin latidos frescos (banda caída) no inventa métricas', ()
 // --- segmentos y guía -------------------------------------------------------
 
 test('bloques: pausa gris con guía al ritmo de la sesión y cuenta de bloques', () => {
-  const ctx = nueva({ config: { tipo: 'bloques', colores: [ROJO, AZUL, VERDE], ritmo: 5.5 } });
+  const ctx = nueva({ config: { tipo: 'bloques', colores: [ROJO, AZUL, VERDE], ritmo: 5.5, versionPlan: 1 } });
   const { plan } = ctx.s;
   assert.equal(plan.length, 5);
   ctx.s.iniciar();
@@ -286,7 +287,7 @@ test('guardado: cada 10 s se guardan los latidos nuevos; la sesión queda regist
 });
 
 test('fin parcial: Terminar guarda todo, solo los segmentos completos y parcial = true', async () => {
-  const ctx = nueva({ config: { tipo: 'bloques', colores: [ROJO, AZUL], ritmo: 6 } });
+  const ctx = nueva({ config: { tipo: 'bloques', colores: [ROJO, AZUL], ritmo: 6, versionPlan: 1 } });
   latirSegunGuia(ctx, 200); // bloque 1 completo (0–180) y parte de la pausa
   const r = await ctx.s.terminar();
   assert.equal(r.guardada, true);
@@ -313,7 +314,7 @@ test('fin parcial: Terminar guarda todo, solo los segmentos completos y parcial 
 });
 
 test('fin natural: al acabar el plan termina sola, no parcial, con todos los segmentos', async () => {
-  const ctx = nueva({ config: { tipo: 'bloques', colores: [ROJO, AZUL], ritmo: 6 } });
+  const ctx = nueva({ config: { tipo: 'bloques', colores: [ROJO, AZUL], ritmo: 6, versionPlan: 1 } });
   latirSegunGuia(ctx, 500);
   assert.equal(ctx.s.terminada, true);
   const r = await ctx.s.fin;
@@ -459,7 +460,7 @@ test('reconstruirPlan: el mismo plan que tenía la sesión, con el orden sortead
 
 test('abandonada: al abrir la app se completa la sesión en curso con lo guardado', async () => {
   const datos = datosFalsos();
-  const ctx = nueva({ datos, config: { tipo: 'bloques', colores: [ROJO, AZUL], ritmo: 6 } });
+  const ctx = nueva({ datos, config: { tipo: 'bloques', colores: [ROJO, AZUL], ritmo: 6, versionPlan: 1 } });
   latirSegunGuia(ctx, 205);              // bloque 1 completo; luego se cierra la app sin terminar
   await ctx.s.guardando();
   const id = ctx.s.sesion.id;
@@ -566,4 +567,216 @@ test('datos en memoria: misma interfaz que el almacén real', async () => {
   const s = (await m.listarSesiones('Ana'))[0];
   s.persona = 'cambiada';
   assert.equal((await m.listarSesiones('Ana'))[0].persona, 'Ana'); // devuelve copias
+});
+
+// --- medidas nuevas (versión 2) ---------------------------------------------------
+
+test('datos nuevos: cada latido trae llegada; la sesión guarda la guía con ciclos crecientes', () => {
+  const ctx = nueva();
+  latirSegunGuia(ctx, 30);
+  const { sesion, latidos } = ctx.s;
+  assert.equal(sesion.versionMetricas, 2);
+  assert.equal(sesion.versionPlan, 2);
+  for (const l of latidos) {
+    assert.ok(Number.isFinite(l.llegada), 'llegada');
+    assert.equal(l.llegada, Math.round(l.llegada * 1000) / 1000);
+  }
+  // la llegada es la hora de pared de cada paquete
+  assert.ok(Math.abs(latidos.at(-1).llegada - ctx.s.tiempo()) < 1e-3);
+  const g = sesion.guia;
+  assert.ok(g.length >= 28, `puntos ${g.length}`);
+  assert.deepEqual(g[0], { t: 0, ciclos: 0, ritmo: 6 });
+  for (let i = 1; i < g.length; i++) {
+    assert.ok(g[i].t > g[i - 1].t);
+    assert.ok(g[i].ciclos > g[i - 1].ciclos);
+    assert.equal(g[i].ritmo, 6);
+  }
+  // 6 /min: un ciclo cada 10 s
+  const u = g.at(-1);
+  assert.ok(Math.abs(u.ciclos - u.t / 10) < 1e-6, `${u.ciclos} vs ${u.t / 10}`);
+  // la serie de coherencia va en paralelo a coherenciasPorSegundo
+  assert.equal(sesion.coherenciaSerie.length, sesion.coherenciasPorSegundo.length);
+});
+
+test('guía: un punto en cada cambio de ritmo del adaptativo', () => {
+  const fabricaAdaptativo = (inicial) => ({ evaluar(t) { return t >= 3 ? inicial + 0.25 : inicial; } });
+  const ctx = nueva({ config: { adaptativo: true, fabricaAdaptativo } });
+  ctx.s.iniciar();
+  for (let i = 0; i < 150; i++) { ctx.r.pasar(0.1); ctx.s.tic(); }
+  const cambio = ctx.s.sesion.guia.find((p) => Math.abs(p.t - 10) < 1e-6);
+  assert.ok(cambio, 'punto del cambio');
+  assert.equal(cambio.ritmo, 6.25);
+  assert.ok(Math.abs(cambio.ciclos - 1) < 1e-9);
+});
+
+test('marcarDistraccion: solo con la sesión en curso', async () => {
+  const ctx = nueva();
+  ctx.s.marcarDistraccion();
+  assert.deepEqual(ctx.s.sesion.marcas, []);
+  latirSegunGuia(ctx, 20);
+  ctx.s.marcarDistraccion();
+  assert.equal(ctx.s.sesion.marcas.length, 1);
+  assert.equal(ctx.s.sesion.marcas[0].tipo, 'distraccion');
+  assert.ok(Math.abs(ctx.s.sesion.marcas[0].t - ctx.s.tiempo()) < 1e-3);
+  await ctx.s.terminar();
+  ctx.s.marcarDistraccion();
+  assert.equal(ctx.s.sesion.marcas.length, 1);
+});
+
+test('estado(): coherenciaAlta pasa de null a un número con oscilación pura a 6 /min', () => {
+  const ctx = nueva();
+  latirSegunGuia(ctx, 30);
+  assert.equal(ctx.s.estado().coherenciaAlta, null);
+  assert.equal(ctx.s.estado().observando, false);
+  latirSegunGuia(ctx, 60);
+  const a = ctx.s.estado().coherenciaAlta;
+  assert.ok(typeof a === 'number' && a >= 40 && a <= 80, `coherenciaAlta ${a}`);
+  latirSegunGuia(ctx, 20);
+  assert.equal(ctx.s.estado().coherenciaAlta, a); // se fija la primera vez
+});
+
+test('bloques v2: Observa el color quieto antes de cada bloque', () => {
+  const ctx = nueva({ config: { tipo: 'bloques', colores: [ROJO, AZUL], ritmo: 6 } });
+  assert.equal(ctx.s.duracion, 450);
+  const [obs] = ctx.s.plan.filter((g) => g.observar);
+  ctx.s.iniciar();
+  ctx.r.pasar(10); ctx.s.tic();
+  assert.equal(ctx.s.guia().ritmo, 6);        // Prepárate: guía como en las pausas
+  assert.equal(ctx.s.estado().observando, false);
+  ctx.r.pasar(15); ctx.s.tic();               // t = 25: Observa
+  const e = ctx.s.estado();
+  assert.equal(e.observando, true);
+  assert.equal(e.segmento.color.hex, obs.color.hex);
+  assert.equal(ctx.s.guia(), null);
+  ctx.r.pasar(6); ctx.s.tic();                // t = 31: bloque, la guía arranca en Inhala
+  const g = ctx.s.guia();
+  assert.equal(g.fase, 'Inhala');
+  assert.ok(g.apertura < 0.1);
+  assert.ok(ctx.s.sesion.guia.some((p) => p.t === 30 && p.ciclos === 0));
+});
+
+/** Pulso plano a 60 lpm que frena 3 lpm durante 10 s cada vez que aparece un color. */
+function latirConFrenada(ctx) {
+  const apariciones = ctx.s.plan.filter((g) => g.observar).map((g) => g.inicio_s);
+  while (!ctx.s.terminada) {
+    const t = ctx.s.tiempo();
+    const frena = apariciones.some((a) => t >= a && t < a + 10);
+    latir(ctx, frena ? 60000 / 57 : 1000);
+  }
+}
+
+test('bloques v2: la frenada al aparecer cada color queda como respuesta «frena»', async () => {
+  const ctx = nueva({ config: { tipo: 'bloques', colores: [ROJO, AZUL], ritmo: 6 } });
+  latirConFrenada(ctx);
+  const r = await ctx.s.fin;
+  assert.equal(r.segmentos.length, 2);
+  for (const g of r.segmentos) {
+    assert.ok(g.metricas.respuesta, 'respuesta');
+    assert.equal(g.metricas.respuesta.tipo, 'frena');
+    assert.ok(g.metricas.respuesta.frena < -2, `frena ${g.metricas.respuesta.frena}`);
+    assert.equal(g.metricas.distraccionesMin, 0);
+  }
+});
+
+test('fin: métricas nuevas por segmento, resumen con medidas, distracciones y reserva vagal', async () => {
+  const datos = datosFalsos();
+  datos.listarSesiones = async () => [{
+    id: 'lb', persona: 'Mauro', tipo: 'linea-base', parcial: false,
+    fecha: new Date(1_700_000_000_000 - 3600e3).toISOString(), resumen: { rmssd: 20 },
+  }];
+  const ctx = nueva({ datos });
+  latirSegunGuia(ctx, 100);
+  ctx.s.marcarDistraccion();
+  latirSegunGuia(ctx, 220);
+  const r = await ctx.s.fin;
+  const [g] = r.segmentos;
+  const mt = g.metricas;
+  for (const k of ['tiempoCoherencia', 'frenado', 'entropia', 'dfaA1', 'desfase', 'respuesta', 'distraccionesMin', 'reservaVagal']) {
+    assert.ok(k in mt, k);
+  }
+  assert.ok(mt.tiempoCoherencia >= 40 && mt.tiempoCoherencia <= 80, `tiempo ${mt.tiempoCoherencia}`);
+  assert.ok(mt.desfase && mt.desfase.acople > 0.8, `desfase ${JSON.stringify(mt.desfase)}`);
+  assert.equal(mt.respuesta, null);           // un color: no hay aparición
+  assert.ok(Math.abs(mt.distraccionesMin - 1 / 5) < 1e-9);
+  assert.ok(Math.abs(mt.reservaVagal - 100 * (mt.rmssd / 20 - 1)) < 1e-9);
+  const res = r.sesion.resumen;
+  assert.deepEqual(res.medidas, mt);
+  assert.ok(Math.abs(res.reservaVagal - 100 * (res.rmssd / 20 - 1)) < 1e-9);
+  assert.equal(res.distracciones.marcas, 1);
+  assert.ok(Math.abs(res.distracciones.porMinuto - 1 / 5) < 1e-9);
+  for (const v of Object.values(mt)) assert.ok(!Number.isNaN(v));
+});
+
+test('fin: sin listarSesiones ni línea base la reserva vagal es null', async () => {
+  const ctx = nueva();
+  latirSegunGuia(ctx, 320);
+  const r = await ctx.s.fin;
+  assert.equal(r.segmentos[0].metricas.reservaVagal, null);
+  assert.equal(r.sesion.resumen.reservaVagal, null);
+});
+
+test('calibración: desfase por ritmo y resonanciaFase donde el desfase cruza cero', async () => {
+  const ctx = nueva({ config: { tipo: 'calibracion' } });
+  // el pico del pulso se adelanta 0,1 ciclo por cada 1 /min sobre 5,5
+  while (!ctx.s.terminada) {
+    const g = ctx.s.guia();
+    let rr = 950 + 8 * Math.sin(ctx.s.tiempo());
+    if (g) {
+      const periodo = 60 / g.ritmo;
+      const x = g.fase === 'Inhala' ? 0.5 - g.falta_s / periodo : 1 - g.falta_s / periodo;
+      const d = 0.1 * (g.ritmo - 5.5);
+      rr = 950 - 120 * faseGuia((x + d) * periodo, g.ritmo).apertura;
+    }
+    latir(ctx, Math.round(rr));
+  }
+  const r = await ctx.s.fin;
+  const c = r.calibracion;
+  assert.equal(c.resultados.length, 5);
+  assert.ok(c.resultados.every((x) => x.desfase && Number.isFinite(x.desfase.grados)));
+  assert.ok(c.resonanciaFase, 'resonanciaFase');
+  assert.ok(c.resonanciaFase.ritmo >= 4 && c.resonanciaFase.ritmo <= 7.5, `ritmo ${c.resonanciaFase.ritmo}`);
+});
+
+// Review Focus 1: las sesiones de bloques guardadas antes no cambian.
+function sesionBloquesVieja() {
+  const lat = [];
+  for (let t = 0, i = 0; t < 430; i++) {
+    const rr = Math.round(950 - 120 * faseGuia(t, 6).apertura + 15 * Math.sin(i * 1.7));
+    t += rr / 1000;
+    lat.push({ sesionId: 'v', t, rr, aceptado: true, pulso: Math.round(60000 / rr) });
+  }
+  const ses = { id: 'v', persona: 'Mauro', fecha: '2026-11-30T10:00:00.000Z', tipo: 'bloques', color: null,
+    colores: [AZUL, ROJO], ritmo: 6, adaptativo: false, minutosPlan: 7, minutos: 0, parcial: true, enCurso: true,
+    coherenciasPorSegundo: [], huecos: [], cambiosRitmo: [], resumen: null };
+  return { ses, lat };
+}
+
+test('Review Focus 1: reconstruirPlan de bloques sin versionPlan da el plan de hoy (420 s)', () => {
+  const { ses } = sesionBloquesVieja();
+  const p = reconstruirPlan(ses);
+  assert.deepEqual(p, planSesion('bloques', { colores: [AZUL, ROJO], ritmo: 6, version: 1 }, () => 0.999999));
+  assert.deepEqual(p.map((g) => [g.inicio_s, g.fin_s, g.medir, g.etiqueta]),
+    [[0, 180, true, 'Azul'], [180, 240, false, 'Pausa'], [240, 420, true, 'Rojo']]);
+  assert.ok(p.every((g) => !g.observar));
+});
+
+test('Review Focus 1: reconciliarSesion de una sesión vieja da las mismas métricas de antes', () => {
+  const { ses, lat } = sesionBloquesVieja();
+  const { sesion, segmentos } = reconciliarSesion(ses, lat, []);
+  // valores obtenidos con el código anterior a las medidas nuevas
+  const antes = [
+    [0, 180, { pulso: 67.72218643187486, rmssd: 28.42471258806825, coherencia: 95.83951970276637, amplitud: 10.093851662253059, n: 169 }],
+    [240, 420, { pulso: 67.74369123113573, rmssd: 28.299086970312192, coherencia: 95.87893801490651, amplitud: 9.647063177974628, n: 168 }],
+  ];
+  assert.equal(segmentos.length, 2);
+  segmentos.forEach((g, i) => {
+    const [ini, fin, m] = antes[i];
+    assert.equal(g.inicio_s, ini);
+    assert.equal(g.fin_s, fin);
+    for (const k of Object.keys(m)) assert.equal(g.metricas[k], m[k], k);
+    assert.equal(g.metricas.desfase, null);   // sin guía guardada
+    assert.equal(g.metricas.respuesta, null); // sin aparición de color
+  });
+  assert.deepEqual(sesion.resumen, { pulsoMedio: 67.72783505154639, rmssd: 28.294459639317935,
+    coherenciaMedia: null, pctAlta: null, descartados: 0, parcial: true });
 });

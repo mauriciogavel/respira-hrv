@@ -1,16 +1,22 @@
 // Resumen de sesión, filas del historial y CSV.
 import { rmssd } from './calc.js';
+import { analizarDistracciones, reservaVagal } from './medidas.js';
 
 const media = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null);
 const num = (x) => typeof x === 'number' && Number.isFinite(x);
 
-/** `segmentos` se acepta por estabilidad de la interfaz; no se usa. */
-export function resumenSesion(sesion, latidos = [], segmentos = []) {
+const seguro = (fn) => { try { return fn() ?? null; } catch { return null; } };
+
+/**
+ * Resumen de la sesión. Las sesiones con `versionMetricas` ≥ 2 llevan además `medidas` (las del
+ * único segmento medido, si hay uno solo), `reservaVagal` (contra `ctx.rmssdBase`) y `distracciones`.
+ */
+export function resumenSesion(sesion, latidos = [], segmentos = [], ctx = {}) {
   const lat = latidos || [];
   const pulsos = lat.filter((l) => num(l.pulso)).map((l) => l.pulso);
   const rr = lat.filter((l) => l.aceptado).map((l) => l.rr);
   const coh = (sesion.coherenciasPorSegundo || []).filter(num);
-  return {
+  const r = {
     pulsoMedio: media(pulsos),
     rmssd: rr.length ? rmssd(rr) : null,
     coherenciaMedia: media(coh),
@@ -18,6 +24,13 @@ export function resumenSesion(sesion, latidos = [], segmentos = []) {
     descartados: lat.filter((l) => !l.aceptado).length,
     parcial: !!sesion.parcial,
   };
+  if (!(sesion.versionMetricas >= 2)) return r; // sesiones viejas: el resumen de siempre
+  const medidos = (segmentos || []).filter((g) => g && g.medir !== false);
+  r.medidas = medidos.length === 1 ? (medidos[0].metricas ?? null) : null;
+  const rv = seguro(() => reservaVagal(r.rmssd, ctx?.rmssdBase));
+  r.reservaVagal = num(rv) ? rv : null;
+  r.distracciones = seguro(() => analizarDistracciones(sesion.coherenciaSerie, sesion.marcas, sesion.duracion_s));
+  return r;
 }
 
 export const columnasHistorial = ['fecha', 'modo', 'minutos', 'ritmo_guia', 'pulso_medio', 'rmssd_ms',

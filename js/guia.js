@@ -1,6 +1,8 @@
 import { rmssd, amplitudPorCiclo } from './calc.js';
 import { ESPECTRO, GRIS } from './colores.js';
-import { serieCoherencia } from './medidas.js';
+import {
+  serieCoherencia, tiempoHastaCoherencia, medidasForma, desfasePulsoRespiracion, respuestaColor, reservaVagal,
+} from './medidas.js';
 
 const BLANCO = ESPECTRO[0];
 const ASENTAMIENTO_S = 30;
@@ -51,14 +53,23 @@ export function planSesion(tipo, opts = {}, rng = Math.random) {
     return [seg(0, opts.minutos * 60, opts.ritmo, opts.color, opts.color.nombre, true)];
   }
   if (tipo === 'bloques') {
-    const { colores, ritmo } = opts;
+    const { colores, ritmo, version = 2 } = opts;
     if (!Array.isArray(colores) || colores.length < 2 || colores.length > 4) {
       throw new Error('Los bloques necesitan de 2 a 4 colores');
     }
     const out = [];
     let t = 0;
     sortear(colores, rng).forEach((c, i) => {
-      if (i) { out.push(seg(t, 60, null, GRIS, 'Pausa', false)); t += 60; }
+      if (version >= 2) {
+        // pausa gris y, en sus últimos 10 s, el color siguiente con el círculo quieto
+        out.push(seg(t, i ? 50 : 20, null, GRIS, i ? 'Pausa' : 'Prepárate', false));
+        t += i ? 50 : 20;
+        out.push({ ...seg(t, 10, null, c, 'Observa el color', false), observar: true });
+        t += 10;
+      } else if (i) {
+        out.push(seg(t, 60, null, GRIS, 'Pausa', false));
+        t += 60;
+      }
       out.push(seg(t, 180, ritmo, c, c.nombre, true));
       t += 180;
     });
@@ -80,8 +91,8 @@ function coherenciaMedia(sel, seg) {
   return cuenta ? suma / cuenta : null;
 }
 
-/** Métricas de un segmento con sus propios latidos, sin los primeros 30 s. */
-export function metricasSegmento(latidos, seg) {
+/** Métricas de siempre de un segmento con sus propios latidos, sin los primeros 30 s. */
+function metricasBase(latidos, seg) {
   const sel = latidos.filter((l) => l.aceptado && l.t >= seg.inicio_s + ASENTAMIENTO_S && l.t < seg.fin_s)
     .sort((a, b) => a.t - b.t);
   if (!sel.length) return { pulso: null, rmssd: null, coherencia: null, amplitud: null, n: 0 };
@@ -92,6 +103,45 @@ export function metricasSegmento(latidos, seg) {
     coherencia: coherenciaMedia(sel, seg),
     amplitud: seg.ritmo ? amplitudPorCiclo(sel, 60 / seg.ritmo) : null,
     n: sel.length,
+  };
+}
+
+/** Una medida nueva que falla no tumba las demás: queda null (y nunca NaN). */
+function seguro(fn) {
+  try {
+    const v = fn();
+    if (v === undefined || (typeof v === 'number' && !Number.isFinite(v))) return null;
+    return v;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Métricas de un segmento: las de siempre más las medidas nuevas.
+ * ctx: {guia, marcas, tAparicion, rmssdBase}. Si los latidos traen `tr` (alineados), el desfase
+ * y la respuesta al color la usan; si no, usan `t`.
+ */
+export function metricasSegmento(latidos, seg, ctx = {}) {
+  const base = metricasBase(latidos, seg);
+  const lista = Array.isArray(latidos) ? latidos : [];
+  const delSegmento = lista.filter((l) => l.t >= seg.inicio_s + ASENTAMIENTO_S && l.t < seg.fin_s)
+    .sort((a, b) => a.t - b.t);
+  const forma = seguro(() => medidasForma(delSegmento)) || {};
+  const { guia, marcas, tAparicion, rmssdBase } = ctx || {};
+  const minutos = (seg.fin_s - seg.inicio_s) / 60;
+  return {
+    ...base,
+    tiempoCoherencia: seguro(() => tiempoHastaCoherencia(lista, seg)),
+    frenado: seguro(() => forma.frenado),
+    entropia: seguro(() => forma.entropia),
+    dfaA1: seguro(() => forma.dfaA1),
+    desfase: seguro(() => (seg.ritmo && Array.isArray(guia) ? desfasePulsoRespiracion(lista, guia, seg) : null)),
+    respuesta: seguro(() => (Number.isFinite(tAparicion) ? respuestaColor(lista, tAparicion) : null)),
+    distraccionesMin: seguro(() => (Array.isArray(marcas) && minutos > 0
+      ? marcas.filter((m) => m && m.t >= seg.inicio_s && m.t < seg.fin_s).length / minutos
+      : null)),
+    reservaVagal: seguro(() => reservaVagal(base.rmssd, rmssdBase)),
   };
 }
 
