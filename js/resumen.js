@@ -1,0 +1,57 @@
+// Resumen de sesión, filas del historial y CSV.
+import { rmssd } from './calc.js';
+
+const media = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null);
+const num = (x) => typeof x === 'number' && Number.isFinite(x);
+
+/** `segmentos` se acepta por estabilidad de la interfaz; no se usa. */
+export function resumenSesion(sesion, latidos = [], segmentos = []) {
+  const lat = latidos || [];
+  const pulsos = lat.filter((l) => num(l.pulso)).map((l) => l.pulso);
+  const rr = lat.filter((l) => l.aceptado).map((l) => l.rr);
+  const coh = (sesion.coherenciasPorSegundo || []).filter(num);
+  return {
+    pulsoMedio: media(pulsos),
+    rmssd: rr.length ? rmssd(rr) : null,
+    coherenciaMedia: media(coh),
+    pctAlta: coh.length ? (100 * coh.filter((c) => c >= 70).length) / coh.length : null,
+    descartados: lat.filter((l) => !l.aceptado).length,
+    parcial: !!sesion.parcial,
+  };
+}
+
+export const columnasHistorial = ['fecha', 'modo', 'minutos', 'ritmo_guia', 'pulso_medio', 'rmssd_ms',
+  'coherencia_media', 'descartados', 'archivo', 'persona', 'color', 'adaptativo'];
+
+const redondear = (x, d) => (num(x) ? Number(x.toFixed(d)) : '');
+
+export function filaHistorial(sesion, resumen) {
+  const p = (n) => String(n).padStart(2, '0');
+  const d = new Date(sesion.fecha);
+  const sello = Number.isNaN(d.getTime()) ? String(sesion.fecha)
+    : `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
+  return {
+    fecha: sesion.fecha,
+    modo: sesion.tipo,
+    minutos: sesion.minutos ?? '',
+    ritmo_guia: sesion.ritmo ?? '',
+    pulso_medio: redondear(resumen.pulsoMedio, 0),
+    rmssd_ms: redondear(resumen.rmssd, 1),
+    coherencia_media: redondear(resumen.coherenciaMedia, 0),
+    descartados: resumen.descartados ?? '',
+    archivo: `${sello}_${sesion.tipo}`,
+    persona: sesion.persona ?? '',
+    color: sesion.color ? sesion.color.nombre : '',
+    adaptativo: sesion.adaptativo ? 1 : 0,
+  };
+}
+
+function celda(v) {
+  if (v === null || v === undefined) return '';
+  const s = String(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export function aCSV(filas, columnas) {
+  return [columnas.join(','), ...filas.map((f) => columnas.map((c) => celda(f[c])).join(','))].join('\n');
+}
