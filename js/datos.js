@@ -3,6 +3,27 @@ const NOMBRE_BD = 'respira-hrv';
 const VERSION_BD = 1;
 const ALMACENES = ['personas', 'sesiones', 'segmentos', 'latidos', 'ajustes'];
 
+const CLAVES = { personas: 'nombre', sesiones: 'id', ajustes: 'clave', latidos: 'sesionId', segmentos: 'sesionId' };
+
+// Valida una copia de respaldo antes de tocar la base. No devuelve nada; lanza Error en español.
+export function validarRespaldo(obj) {
+  if (!obj || typeof obj !== 'object' || obj.version !== 1) {
+    throw new Error('El archivo no es una copia válida (versión no reconocida).');
+  }
+  for (const a of ALMACENES) {
+    if (obj[a] === undefined) continue;
+    if (!Array.isArray(obj[a])) {
+      throw new Error(`El archivo está dañado: «${a}» debería ser una lista.`);
+    }
+    const k = CLAVES[a];
+    obj[a].forEach((r, i) => {
+      if (!r || typeof r !== 'object' || r[k] === undefined || r[k] === null || r[k] === '') {
+        throw new Error(`El archivo está dañado: en «${a}», el registro ${i + 1} no tiene «${k}».`);
+      }
+    });
+  }
+}
+
 const pedido = (req) =>
   new Promise((ok, fallo) => {
     req.onsuccess = () => ok(req.result);
@@ -102,26 +123,31 @@ export async function abrirDatos() {
     },
 
     async importarJSON(obj) {
-      if (!obj || typeof obj !== 'object' || obj.version !== 1) {
-        throw new Error('El archivo no es una copia válida (versión no reconocida).');
-      }
-      for (const a of ALMACENES) {
-        if (obj[a] !== undefined && !Array.isArray(obj[a])) {
-          throw new Error(`El archivo está dañado: «${a}» debería ser una lista.`);
+      validarRespaldo(obj);
+      const tx = bd.transaction(ALMACENES, 'readwrite');
+      const fin = transaccion(tx);
+      try {
+        // latidos y segmentos usan clave automática: se reemplazan solo las sesiones que el archivo trae
+        for (const a of ['latidos', 'segmentos']) {
+          const ids = new Set((obj[a] || []).map((x) => x.sesionId));
+          const st = tx.objectStore(a);
+          for (const id of ids) {
+            st.index('sesionId').openKeyCursor(IDBKeyRange.only(id)).onsuccess = (e) => {
+              const c = e.target.result;
+              if (c) { st.delete(c.primaryKey); c.continue(); }
+            };
+          }
         }
+        for (const a of ALMACENES) {
+          const st = tx.objectStore(a);
+          for (const v of obj[a] || []) st.put(v);
+        }
+      } catch (e) {
+        try { tx.abort(); } catch { /* ya cerrada */ }
+        fin.catch(() => {});
+        throw new Error('No se pudo importar la copia: ' + (e?.message || e));
       }
-      // latidos y segmentos usan clave automática: se reemplazan por sesión para no duplicar
-      const ids = new Set((obj.sesiones || []).map((x) => x.id));
-      for (const a of ['latidos', 'segmentos']) {
-        const tx = bd.transaction(a, 'readwrite');
-        const idx = tx.objectStore(a).index('sesionId');
-        for (const id of ids) idx.openKeyCursor(IDBKeyRange.only(id)).onsuccess = (e) => {
-          const c = e.target.result;
-          if (c) { tx.objectStore(a).delete(c.primaryKey); c.continue(); }
-        };
-        await transaccion(tx);
-      }
-      for (const a of ALMACENES) await poner(a, obj[a] || []);
+      await fin;
     },
   };
 }

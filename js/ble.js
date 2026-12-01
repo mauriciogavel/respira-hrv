@@ -24,57 +24,92 @@ export async function conectarBanda({ onLatidos, onEstado }) {
     onLatidos(pulso, rr);
   }
 
-  async function enlazar() {
-    const servidor = await device.gatt.connect();
-    const servicio = await servidor.getPrimaryService('heart_rate');
-    caracteristica = await servicio.getCharacteristic('heart_rate_measurement');
-    caracteristica.addEventListener('characteristicvaluechanged', alCambiar);
-    await caracteristica.startNotifications();
+  function quitarEscucha() {
+    if (caracteristica) {
+      caracteristica.removeEventListener('characteristicvaluechanged', alCambiar);
+    }
   }
 
+  async function enlazar() {
+    try {
+      const servidor = await device.gatt.connect();
+      const servicio = await servidor.getPrimaryService('heart_rate');
+      caracteristica = await servicio.getCharacteristic('heart_rate_measurement');
+      caracteristica.addEventListener('characteristicvaluechanged', alCambiar);
+      await caracteristica.startNotifications();
+    } catch (e) {
+      quitarEscucha();
+      caracteristica = null;
+      throw e;
+    }
+  }
+
+  async function limpiar() {
+    try {
+      if (caracteristica) {
+        quitarEscucha();
+        await caracteristica.stopNotifications();
+      }
+    } catch { /* ignorar */ }
+    caracteristica = null;
+    try {
+      if (device.gatt?.connected) device.gatt.disconnect();
+    } catch { /* ignorar */ }
+  }
+
+  // Una sola cadena de reintentos a la vez
+  let reintentando = false;
+
   function reintentar(n) {
-    if (cerrado) return;
+    if (cerrado) { reintentando = false; return; }
     if (n > MAX_REINTENTOS) {
+      reintentando = false;
       aviso('No pude reconectar. Revisa la banda y toca Conectar.');
       return;
     }
+    reintentando = true;
     aviso(`Se desconectó la banda. Reintentando (${n}/${MAX_REINTENTOS})…`);
     temporizador = setTimeout(async () => {
-      if (cerrado) return;
+      if (cerrado) { reintentando = false; return; }
       try {
         await enlazar();
-        aviso(`Conectado a ${device.name || 'la banda'}`);
       } catch {
         reintentar(n + 1);
+        return;
       }
+      if (cerrado) { reintentando = false; await limpiar(); return; }
+      if (!device.gatt?.connected) { // se cayó otra vez mientras enlazaba
+        quitarEscucha();
+        caracteristica = null;
+        reintentar(n + 1);
+        return;
+      }
+      reintentando = false;
+      aviso(`Conectado a ${device.name || 'la banda'}`);
     }, ESPERA_MS);
   }
 
   device.addEventListener('gattserverdisconnected', () => {
-    if (cerrado) return;
-    if (caracteristica) {
-      caracteristica.removeEventListener('characteristicvaluechanged', alCambiar);
-      caracteristica = null;
-    }
+    if (cerrado || reintentando) return;
+    quitarEscucha();
+    caracteristica = null;
     reintentar(1);
   });
 
-  await enlazar();
+  try {
+    await enlazar();
+  } catch (e) {
+    cerrado = true;
+    await limpiar();
+    throw e;
+  }
   aviso(`Conectado a ${device.name || 'la banda'}`);
 
   return {
     async desconectar() {
       cerrado = true;
       if (temporizador !== null) clearTimeout(temporizador);
-      try {
-        if (caracteristica) {
-          caracteristica.removeEventListener('characteristicvaluechanged', alCambiar);
-          await caracteristica.stopNotifications();
-        }
-      } catch { /* ignorar */ }
-      try {
-        if (device.gatt?.connected) device.gatt.disconnect();
-      } catch { /* ignorar */ }
+      await limpiar();
     },
   };
 }
