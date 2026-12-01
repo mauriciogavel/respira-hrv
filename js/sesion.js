@@ -12,6 +12,8 @@ const VENTANA_SERIE = 120;    // como `serie` en respiracion.py; coherencia() re
 const MIN_RMSSD = 10;         // latidos mínimos para dar RMSSD (como respiracion.py)
 const GUARDAR_CADA_S = 10;
 const MARGEN_CALIBRACION = 0.25;
+const COBERTURA_MIN = 0.8;    // menos tiempo con latidos aceptados → la sesión queda incompleta
+const RITMOS_MIN_CALIBRACION = 4; // de los 5 ritmos, cuántos deben tener coherencia
 
 /**
  * Crea una sesión.
@@ -234,6 +236,14 @@ export function crearSesion({
   }
 
   async function cerrar(parcial, tFin) {
+    // hueco final: la página pudo congelarse y volver cuando ya había pasado la hora de fin
+    if (tFin - reloj > SALTO_RELOJ_S && latidos.length) sesion.huecos.push({ desde: reloj, hasta: tFin });
+    const tiempoAceptado = aceptados.reduce((acc, l) => acc + l.rr, 0) / 1000;
+    sesion.cobertura = tFin > 0 ? Math.round(Math.min(1, tiempoAceptado / tFin) * 100) / 100 : 0;
+    if (!parcial && latidos.length && sesion.cobertura < COBERTURA_MIN) {
+      parcial = true;
+      sesion.faltaronDatos = true;
+    }
     sesion.parcial = !!parcial;
     sesion.minutos = Math.round(tFin / 6) / 10;
     sesion.duracion_s = Math.round(tFin * 10) / 10;
@@ -253,8 +263,7 @@ export function crearSesion({
       const resultados = segmentos.filter((g) => g.ritmo !== null).map((g) => ({
         ritmo: g.ritmo, coherencia: g.metricas.coherencia, amplitud: g.metricas.amplitud,
       }));
-      const valida = !parcial && resultados.some((r) => r.coherencia !== null);
-      const elegido = valida ? elegirRitmo(resultados) : null;
+      const { valida, elegido } = decidirCalibracion(resultados, parcial);
       let anterior = null;
       if (valida) {
         await datos.guardarMiRitmo(persona, elegido, sesion.fecha);
@@ -341,6 +350,16 @@ export function crearSesion({
   };
 }
 
+/**
+ * La calibración vale solo si se completó y al menos 4 de los 5 ritmos tienen coherencia.
+ * resultados: [{ritmo, coherencia, amplitud}].
+ */
+export function decidirCalibracion(resultados, parcial) {
+  const conDatos = resultados.filter((r) => r.coherencia !== null && r.coherencia !== undefined).length;
+  const valida = !parcial && conDatos >= RITMOS_MIN_CALIBRACION;
+  return { valida, elegido: valida ? elegirRitmo(resultados) : null };
+}
+
 // --- sesiones abandonadas ---------------------------------------------------------
 
 /** Vuelve a armar el plan de una sesión guardada (los bloques ya traen el orden sorteado). */
@@ -368,6 +387,9 @@ export function reconciliarSesion(s, latidos = [], segmentosExistentes = []) {
   const sesion = {
     ...s, parcial: true, recuperada: true,
     minutos: Math.round(tFin / 6) / 10, duracion_s: Math.round(tFin * 10) / 10,
+    cobertura: tFin > 0
+      ? Math.round(Math.min(1, lat.filter((l) => l.aceptado).reduce((acc, l) => acc + l.rr, 0) / 1000 / tFin) * 100) / 100
+      : 0,
   };
   delete sesion.enCurso;
   if (s.tipo === 'calibracion') {

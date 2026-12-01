@@ -68,8 +68,8 @@ test('filaHistorial: fecha en hora local como historial.csv de la Mac', () => {
 const rojo = { nombre: 'Rojo', hex: '#ff1f1f' };
 const azul = { nombre: 'Azul', hex: '#1a6dff' };
 const cs = (id, color, coh, rm, o = {}) => ses({ id, tipo: 'color', color, resumen: { coherenciaMedia: coh, rmssd: rm }, ...o });
-const sg = (sesionId, color, coh, rm, medir = true) => ({ sesionId, inicio_s: 0, fin_s: 180, ritmo: 6, color, etiqueta: '', medir,
-  metricas: { pulso: 70, rmssd: rm, coherencia: coh, amplitud: 1, n: 100 } });
+const sg = (sesionId, color, coh, rm, medir = true, n = 100, ritmo = 6) => ({ sesionId, inicio_s: 0, fin_s: 180, ritmo, color, etiqueta: '', medir,
+  metricas: { pulso: 70, rmssd: rm, coherencia: coh, amplitud: 1, n } });
 
 test('comparar: entre excluye adaptativas y parciales; pocosDatos', () => {
   const sesiones = [cs('a', rojo, 40, 30), cs('b', rojo, 60, 50), cs('c', rojo, 99, 99, { adaptativo: true }),
@@ -136,4 +136,23 @@ test('comparar: hex en mayúsculas y minúsculas se agrupa', () => {
   const r = compararColores(sesiones, [], { fuente: 'entre' });
   assert.equal(r.length, 1);
   assert.equal(r[0].n, 2);
+});
+
+test('comparar: un bloque con menos de 60 latidos no cuenta', () => {
+  const sesiones = [ses({ id: 'b1', tipo: 'bloques' })];
+  const segs = [sg('b1', rojo, 50, 30, true, 59), sg('b1', rojo, 70, 40, true, 60)];
+  const [r] = compararColores(sesiones, segs, { fuente: 'dentro' });
+  assert.equal(r.n, 1);
+  assert.equal(r.coherencia.media, 70);
+  assert.deepEqual(compararColores(sesiones, [segs[0]], { fuente: 'dentro' }), []);
+});
+
+test('comparar: ritmos usados por color, sin repetir y ordenados', () => {
+  const sesiones = [ses({ id: 'b1', tipo: 'bloques' }), cs('a', rojo, 40, 30, { ritmo: 6 }), cs('c', rojo, 45, 30, { ritmo: 6 }),
+    cs('d', azul, 40, 30, { ritmo: 6 })];
+  const segs = [sg('b1', rojo, 60, 50, true, 100, 5.5)];
+  const a = compararColores(sesiones, segs, { fuente: 'ambas' });
+  assert.deepEqual(a.find((x) => x.color === 'Rojo').ritmos, [5.5, 6]);
+  assert.deepEqual(a.find((x) => x.color === 'Azul').ritmos, [6]);
+  assert.deepEqual(compararColores(sesiones, segs, { fuente: 'entre' })[0].ritmos, [6]);
 });

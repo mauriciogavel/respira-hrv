@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { crearSesion, ultimaLineaBase, filaSegmento, filaLatido, columnasSegmentos, columnasLatidos,
-  reconstruirPlan, reconciliarSesion, reconciliarAbandonadas } from '../js/sesion.js';
+  reconstruirPlan, reconciliarSesion, reconciliarAbandonadas, decidirCalibracion } from '../js/sesion.js';
+import { crearDatosMemoria, datosDeSesion } from '../js/datos-memoria.js';
 import { crearFiltro, rmssd } from '../js/calc.js';
 import { ESPECTRO, GRIS } from '../js/colores.js';
 
@@ -490,4 +491,79 @@ test('reconciliarSesion: sin latidos queda parcial con resumen vacío', () => {
   assert.equal(r.sesion.minutos, 0);
   assert.equal(r.sesion.resumen.pulsoMedio, null);
   assert.deepEqual(r.segmentos, []);
+});
+
+// --- revisión final -----------------------------------------------------------
+
+test('fin natural tras congelarse la página: hueco final anotado y queda incompleta', async () => {
+  const ctx = nueva(); // un color, 5 min
+  latirSegunGuia(ctx, 100);
+  const reloj = ctx.s.latidos.at(-1).t;
+  ctx.r.pasar(400); ctx.s.tic(); // Android congeló la página; al volver ya pasó la hora de fin
+  const r = await ctx.s.fin;
+  assert.equal(r.sesion.parcial, true);
+  assert.equal(r.sesion.faltaronDatos, true);
+  assert.ok(r.sesion.cobertura > 0.3 && r.sesion.cobertura < 0.4, `cobertura ${r.sesion.cobertura}`);
+  const h = r.sesion.huecos.at(-1);
+  assert.ok(Math.abs(h.desde - reloj) < 1e-9);
+  assert.equal(h.hasta, 300);
+  assert.equal(r.sesion.resumen.parcial, true);
+});
+
+test('fin natural con datos completos: cobertura ≈ 1 y no es incompleta', async () => {
+  const ctx = nueva();
+  latirSegunGuia(ctx, 320);
+  const r = await ctx.s.fin;
+  assert.equal(r.sesion.parcial, false);
+  assert.equal(r.sesion.faltaronDatos, undefined);
+  assert.ok(r.sesion.cobertura > 0.95, `cobertura ${r.sesion.cobertura}`);
+});
+
+test('decidirCalibracion: válida solo con coherencia en 4 de los 5 ritmos y completa', () => {
+  const res = (conDatos) => [6.5, 6, 5.5, 5, 4.5].map((ritmo, i) => ({ ritmo, coherencia: i < conDatos ? 40 + i * 10 : null, amplitud: 5 }));
+  assert.deepEqual(decidirCalibracion(res(5), false), { valida: true, elegido: 4.5 });
+  assert.deepEqual(decidirCalibracion(res(4), false), { valida: true, elegido: 5 });
+  assert.deepEqual(decidirCalibracion(res(3), false), { valida: false, elegido: null });
+  assert.deepEqual(decidirCalibracion(res(5), true), { valida: false, elegido: null });
+  assert.deepEqual(decidirCalibracion(res(5).slice(0, 3), false), { valida: false, elegido: null });
+});
+
+test('demo: la sesión usa datos en memoria y nunca toca el almacén real', async () => {
+  const llamadas = [];
+  const real = new Proxy({}, { get: (_, k) => { llamadas.push(String(k)); return async () => {}; } });
+  const memoria = crearDatosMemoria();
+  const datos = datosDeSesion(true, real, memoria);
+  assert.equal(datos, memoria);
+  assert.equal(datosDeSesion(false, real, memoria), real);
+  const ctx = nueva({ datos, config: { tipo: 'calibracion' } });
+  latirSegunGuia(ctx, 730, (r) => AMP[r]);
+  const r = await ctx.s.fin;
+  assert.equal(r.calibracion.guardado, true);
+  assert.deepEqual(llamadas, []);
+  assert.equal((await memoria.miRitmo('Mauro')).actual.ritmo, 5.5);
+  assert.equal((await memoria.listarSesiones('Mauro'))[0].id, r.sesion.id);
+  assert.equal((await memoria.segmentosDe(r.sesion.id)).length, 5);
+  assert.equal((await memoria.latidosDe(r.sesion.id)).length, ctx.s.latidos.length);
+});
+
+test('datos en memoria: misma interfaz que el almacén real', async () => {
+  const m = crearDatosMemoria();
+  await m.guardarSesion({ id: 'a', persona: 'Ana', fecha: '2026-11-01T10:00:00Z' });
+  await m.guardarSesion({ id: 'b', persona: 'Ana', fecha: '2026-11-03T10:00:00Z' });
+  await m.guardarSesion({ id: 'c', persona: 'Luis', fecha: '2026-11-02T10:00:00Z' });
+  assert.deepEqual((await m.listarSesiones('Ana')).map((s) => s.id), ['b', 'a']);
+  assert.equal((await m.listarTodas()).length, 3);
+  assert.deepEqual((await m.listarPersonas()).sort(), ['Ana', 'Luis']);
+  await m.agregarLatidos('a', [{ t: 1, rr: 900 }]);
+  assert.deepEqual(await m.latidosDe('a'), [{ t: 1, rr: 900, sesionId: 'a' }]);
+  await m.guardarMiRitmo('Ana', 6, 'f1');
+  await m.guardarMiRitmo('Ana', 5.5, 'f2');
+  assert.deepEqual(await m.miRitmo('Ana'), { actual: { ritmo: 5.5, fecha: 'f2' }, anterior: { ritmo: 6, fecha: 'f1' } });
+  assert.deepEqual(await m.miRitmo('Luis'), { actual: null, anterior: null });
+  assert.equal(await m.leerAjuste('x', 3), 3);
+  await m.guardarAjuste('x', 4);
+  assert.equal(await m.leerAjuste('x', 3), 4);
+  const s = (await m.listarSesiones('Ana'))[0];
+  s.persona = 'cambiada';
+  assert.equal((await m.listarSesiones('Ana'))[0].persona, 'Ana'); // devuelve copias
 });

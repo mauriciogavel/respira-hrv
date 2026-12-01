@@ -40,15 +40,24 @@ const transaccion = (tx) =>
 function abrirBD() {
   return new Promise((ok, fallo) => {
     const req = indexedDB.open(NOMBRE_BD, VERSION_BD);
-    req.onupgradeneeded = () => {
+    req.onupgradeneeded = (ev) => {
       const bd = req.result;
-      bd.createObjectStore('personas', { keyPath: 'nombre' });
-      bd.createObjectStore('sesiones', { keyPath: 'id' }).createIndex('persona', 'persona');
-      bd.createObjectStore('segmentos', { autoIncrement: true }).createIndex('sesionId', 'sesionId');
-      bd.createObjectStore('latidos', { autoIncrement: true }).createIndex('sesionId', 'sesionId');
-      bd.createObjectStore('ajustes', { keyPath: 'clave' });
+      // cada versión nueva agrega aquí sus cambios, sin tocar lo que ya existe
+      if (ev.oldVersion < 1) {
+        bd.createObjectStore('personas', { keyPath: 'nombre' });
+        bd.createObjectStore('sesiones', { keyPath: 'id' }).createIndex('persona', 'persona');
+        bd.createObjectStore('segmentos', { autoIncrement: true }).createIndex('sesionId', 'sesionId');
+        bd.createObjectStore('latidos', { autoIncrement: true }).createIndex('sesionId', 'sesionId');
+        bd.createObjectStore('ajustes', { keyPath: 'clave' });
+      }
     };
-    req.onsuccess = () => ok(req.result);
+    req.onblocked = () => fallo(new Error(
+      'La app está abierta en otra pestaña con una versión anterior. Ciérrala y vuelve a abrir esta.'));
+    req.onsuccess = () => {
+      const bd = req.result;
+      bd.onversionchange = () => bd.close(); // deja actualizar a una pestaña con una versión nueva
+      ok(bd);
+    };
     req.onerror = () => fallo(req.error);
   });
 }
@@ -88,6 +97,9 @@ export async function abrirDatos() {
 
     /** Todas las sesiones, de todas las personas (para completar las que quedaron en curso). */
     listarTodas: () => todos('sesiones'),
+
+    /** Nombres de las personas que ya tienen sesiones. */
+    listarPersonas: async () => (await todos('personas')).map((p) => p.nombre),
 
     latidosDe: (sesionId) => porSesion('latidos', sesionId),
     segmentosDe: (sesionId) => porSesion('segmentos', sesionId),

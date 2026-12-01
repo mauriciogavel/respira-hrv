@@ -2,6 +2,7 @@
 import { ESPECTRO } from './colores.js';
 
 const num = (x) => typeof x === 'number' && Number.isFinite(x);
+const MIN_LATIDOS_BLOQUE = 60; // un bloque con menos latidos medidos no cuenta
 
 function estadisticas(valores) {
   const v = valores.filter(num);
@@ -16,14 +17,15 @@ export function compararColores(sesiones, segmentos, { fuente = 'ambas', incluir
     for (const s of sesiones) {
       if (s.tipo !== 'color' || s.parcial || !s.color) continue;
       if (s.adaptativo && !incluirAdaptativas) continue;
-      puntos.push({ color: s.color, coherencia: s.resumen?.coherenciaMedia, rmssd: s.resumen?.rmssd });
+      puntos.push({ color: s.color, coherencia: s.resumen?.coherenciaMedia, rmssd: s.resumen?.rmssd, ritmo: s.ritmo });
     }
   }
   if (fuente === 'dentro' || fuente === 'ambas') {
     const bloques = new Set(sesiones.filter((s) => s.tipo === 'bloques').map((s) => s.id));
     for (const g of segmentos) {
       if (g.medir !== true || !bloques.has(g.sesionId) || !g.color) continue;
-      puntos.push({ color: g.color, coherencia: g.metricas?.coherencia, rmssd: g.metricas?.rmssd });
+      if (!((g.metricas?.n ?? 0) >= MIN_LATIDOS_BLOQUE)) continue;
+      puntos.push({ color: g.color, coherencia: g.metricas?.coherencia, rmssd: g.metricas?.rmssd, ritmo: g.ritmo });
     }
   }
   const grupos = new Map();
@@ -44,6 +46,7 @@ export function compararColores(sesiones, segmentos, { fuente = 'ambas', incluir
         coherencia,
         rmssd,
         pocosDatos: coherencia.pocosDatos || rmssd.pocosDatos,
+        ritmos: [...new Set(g.pts.map((p) => p.ritmo).filter(num))].sort((a, b) => a - b),
       };
     })
     .sort((a, b) => {

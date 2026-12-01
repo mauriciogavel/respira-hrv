@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ESPECTRO, GRIS } from '../js/colores.js';
 import { faseGuia, planSesion, metricasSegmento, elegirRitmo } from '../js/guia.js';
+import { coherencia } from '../js/calc.js';
 
 const rngCero = () => 0;
 const cercano = (a, b, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} != ${b}`);
@@ -100,4 +101,43 @@ test('elegirRitmo', () => {
   assert.equal(elegirRitmo([{ ritmo: 6, coherencia: null, amplitud: 10 }, { ritmo: 5, coherencia: 20, amplitud: 5 }]), 5);
   assert.equal(elegirRitmo([{ ritmo: 5, coherencia: null, amplitud: 1 }]), 6);
   assert.equal(elegirRitmo([]), 6);
+});
+
+function rngSemilla(sem = 7) {
+  let x = sem;
+  return () => { x = (x * 1664525 + 1013904223) % 4294967296; return x / 4294967296; };
+}
+
+test('metricasSegmento: la coherencia es la media de un valor por segundo, no la última ventana', () => {
+  const seg = { inicio_s: 0, fin_s: 200, ritmo: 6, color: GRIS, etiqueta: '', medir: true };
+  const rnd = rngSemilla();
+  const lat = [];
+  for (let t = 0; t < 200; t += 1) {        // ruido hasta 110 s, luego oscilación pura a 0,1 Hz
+    const rr = t < 110 ? 1000 + 80 * (rnd() - 0.5) : 1000 + 50 * Math.sin(2 * Math.PI * t / 10);
+    lat.push({ t, rr, aceptado: true });
+  }
+  const m = metricasSegmento(lat, seg);
+  const fin = lat.filter((l) => l.t >= 30);
+  const ultima = coherencia(fin.map((l) => l.t), fin.map((l) => l.rr)).pct;
+  assert.ok(ultima > 85, `última ventana ${ultima}`);
+  assert.ok(m.coherencia < ultima - 15, `media ${m.coherencia} vs última ${ultima}`);
+  assert.ok(m.coherencia > 10);
+  assert.equal(m.n, 170);
+});
+
+test('metricasSegmento: el primer valor de coherencia aparece hacia los 75 s', () => {
+  const lat = latidosSint(0, 300);
+  const base = { inicio_s: 0, ritmo: 6, color: GRIS, etiqueta: '', medir: true };
+  assert.equal(metricasSegmento(lat, { ...base, fin_s: 74 }).coherencia, null);
+  assert.ok(metricasSegmento(lat, { ...base, fin_s: 76 }).coherencia > 40);
+});
+
+test('metricasSegmento: los segundos sin latidos frescos (banda caída) no cuentan', () => {
+  const base = { inicio_s: 0, ritmo: 6, color: GRIS, etiqueta: '', medir: true };
+  const rnd = rngSemilla(3);
+  const lat = [];
+  for (let t = 0; t <= 100; t += 1) lat.push({ t, rr: 1000 + 50 * Math.sin(2 * Math.PI * t / 10) + 40 * (rnd() - 0.5), aceptado: true });
+  const conHueco = metricasSegmento(lat, { ...base, fin_s: 200 });   // nada después de 100 s
+  const corto = metricasSegmento(lat, { ...base, fin_s: 103 });
+  assert.ok(Math.abs(conHueco.coherencia - corto.coherencia) < 1e-9, `${conHueco.coherencia} vs ${corto.coherencia}`);
 });
