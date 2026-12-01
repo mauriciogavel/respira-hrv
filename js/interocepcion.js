@@ -5,7 +5,7 @@ const num = (x) => typeof x === 'number' && Number.isFinite(x);
 
 export function tandaValida(alineados, inicio, fin) {
   if (!num(inicio) || !num(fin)) return false;
-  const ts = (alineados || []).map(tiempo).filter((t) => num(t) && t >= inicio && t <= fin).sort((a, b) => a - b);
+  const ts = (alineados || []).filter(Boolean).map(tiempo).filter((t) => num(t) && t >= inicio && t <= fin).sort((a, b) => a - b);
   if (!ts.length) return false;
   const puntos = [inicio, ...ts, fin];
   for (let i = 1; i < puntos.length; i++) if (puntos[i] - puntos[i - 1] > 3) return false;

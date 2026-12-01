@@ -14,23 +14,29 @@ function aceptadosEn(alineados, desde, hasta) {
   });
 }
 
-export function pulsoMovil(alineados, t) {
+// desde: ignora latidos anteriores (para no mezclar la calma con el reto).
+function pulsoDesde(alineados, t, desde) {
   let suma = 0, n = 0;
   for (const l of alineados || []) {
     if (!l || !l.aceptado || !(l.rr > 0)) continue;
     const x = tiempo(l);
-    if (num(x) && x > t - 5 && x <= t) { suma += 60000 / l.rr; n++; }
+    if (num(x) && x > t - 5 && x <= t && x >= desde) { suma += 60000 / l.rr; n++; }
   }
   return n ? suma / n : null;
+}
+
+export function pulsoMovil(alineados, t) {
+  return pulsoDesde(alineados, t, -Infinity);
 }
 
 const NULOS = () => ({ base: null, rmssdBase: null, reactividad: null, reflejo: null, tReflejo: null, medioCamino: null, vuelta: null, rebote: null });
 
 // Extremo (máx. o mín.) de pulsoMovil por segundos enteros en [desde, hasta].
 function extremo(alineados, desde, hasta, tipo) {
+  // solo latidos del propio intervalo (tr >= desde)
   let mejor = null, seg = null;
   for (let s = Math.ceil(desde); s <= Math.floor(hasta); s++) {
-    const p = pulsoMovil(alineados, s);
+    const p = pulsoDesde(alineados, s, desde);
     if (p === null) continue;
     if (mejor === null || (tipo === 'max' ? p > mejor : p < mejor)) { mejor = p; seg = s; }
   }
@@ -49,20 +55,21 @@ export function medidasRecuperacion(alineados, { calmaFin, retoInicio, retoFin, 
   let ext = null; // {valor, tipo}
   if (reto === 'calculo' || reto === 'inmersion') {
     const pico = extremo(alineados, retoInicio, retoFin + 30, 'max');
-    if (pico) { m.reactividad = pico.valor - base; ext = { valor: pico.valor, tipo: 'max' }; }
+    if (pico) { m.reactividad = pico.valor - base; ext = { valor: pico.valor, tipo: 'max', seg: pico.seg }; }
   }
   if (reto === 'frio' || reto === 'inmersion') {
     const min = extremo(alineados, retoInicio, retoFin, 'min');
     if (min) {
       m.reflejo = base - min.valor;
       m.tReflejo = min.seg - retoInicio;
-      if (reto === 'frio') ext = { valor: min.valor, tipo: 'min' };
+      if (reto === 'frio') ext = { valor: min.valor, tipo: 'min', seg: min.seg };
     }
   }
 
   if (ext) {
     const mitad = (ext.valor + base) / 2;
-    for (let s = Math.ceil(retoFin); s <= Math.floor(fin); s++) {
+    const ini = ext.tipo === 'max' ? Math.max(Math.ceil(retoFin), ext.seg) : Math.ceil(retoFin);
+    for (let s = ini; s <= Math.floor(fin); s++) {
       const p = pulsoMovil(alineados, s);
       if (p === null) continue;
       if (ext.tipo === 'max' ? p <= mitad : p >= mitad) { m.medioCamino = s - retoFin; break; }

@@ -110,3 +110,21 @@ test('resumenInterocepcion ignora inválidas y sin precision', () => {
   const v = resumenInterocepcion([]);
   assert.deepEqual(v, { precision: null, confianza: null, n: 0 });
 });
+
+test('inmersión sin latidos dentro del agua → reflejo y tReflejo null', () => {
+  const l = [...latidos(0, 115, () => 70), ...latidos(181, 480, () => 75)];
+  const m = medidasRecuperacion(l, opc('inmersion'));
+  assert.equal(m.reflejo, null);
+  assert.equal(m.tReflejo, null);
+});
+
+test('calculo con pico después de retoFin → medioCamino > 10', () => {
+  const f = (t) => (t < 120 ? 70 : t < 190 ? 70 + 20 * (t - 120) / 70 : 70 + 20 * Math.exp(-(t - 190) / 40));
+  const m = medidasRecuperacion(latidos(0, FIN, f), opc('calculo'));
+  assert.ok(m.medioCamino > 10, `medioCamino ${m.medioCamino}`);
+});
+
+test('tandaValida tolera elementos null', () => {
+  const l = [null, ...Array.from({ length: 30 }, (_, i) => ({ tr: i + 0.5, rr: 1000, aceptado: true })), undefined];
+  assert.equal(tandaValida(l, 0, 30), true);
+});
