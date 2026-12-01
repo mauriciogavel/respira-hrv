@@ -826,3 +826,116 @@ test('guía: al detenerse queda un punto de cierre; cicloEn coincide con la guí
     assert.ok(dif < 1e-6, `t ${t}: ciclo ${c} vs pantalla ${x}`);
   }
 });
+
+// --- Task 4: recalcular sesiones viejas y columnas nuevas ----------------------
+
+import { recalcularMetricas, filasLatidosSesion, columnasLatidos as colLat4, columnasSegmentos as colSeg4 } from '../js/sesion.js';
+import { resumenSesion, columnasHistorial as colHist4, filaHistorial as filaHist4 } from '../js/resumen.js';
+
+function latidosViejos(n, desde = 0) {
+  const out = [];
+  let t = desde;
+  for (let i = 0; i < n; i++) {
+    const rr = 850 + 60 * Math.sin((2 * Math.PI * t) / 10);
+    t += rr / 1000;
+    out.push({ t, rr, aceptado: true, pulso: 60000 / rr });
+  }
+  return out;
+}
+
+async function almacenViejo() {
+  const datos = crearDatosMemoria();
+  const lat1 = latidosViejos(380);
+  const t1 = lat1.at(-1).t;
+  const s1 = { id: 'lb', persona: 'M', fecha: '2026-11-30T08:00:00', tipo: 'linea-base', minutos: 5, minutosPlan: 5, ritmo: 6,
+    parcial: false, coherenciasPorSegundo: [60, 70, 80], duracion_s: 300 };
+  s1.resumen = resumenSesion(s1, lat1, []);
+  const lat2 = latidosViejos(300);
+  const s2 = { id: 'bl', persona: 'M', fecha: '2026-11-30T09:00:00', tipo: 'bloques', colores: [ROJO, AZUL], ritmo: 6,
+    parcial: false, coherenciasPorSegundo: [50, 60], duracion_s: 600 };
+  s2.resumen = resumenSesion(s2, lat2, []);
+  const en = { id: 'ec', persona: 'M', fecha: '2026-11-30T10:00:00', tipo: 'linea-base', enCurso: true, minutosPlan: 5 };
+  for (const s of [s1, s2, en]) await datos.guardarSesion(s);
+  await datos.agregarLatidos('lb', lat1);
+  await datos.agregarLatidos('bl', lat2);
+  await datos.guardarSegmentos(planSesion('linea-base', { minutos: 5 }).map((g) => ({ sesionId: 'lb', ...g, metricas: { pulso: 1 } })));
+  void t1;
+  return { datos, s1, s2 };
+}
+
+test('recalcularMetricas: sesiones viejas pasan a versión 2 sin cambiar lo de antes y sin romper', async () => {
+  const { datos, s1, s2 } = await almacenViejo();
+  assert.equal(await recalcularMetricas(datos), 2);
+  const todas = new Map((await datos.listarTodas()).map((s) => [s.id, s]));
+  for (const v of [s1, s2]) {
+    const n = todas.get(v.id);
+    assert.equal(n.versionMetricas, 2);
+    for (const k of ['pulsoMedio', 'rmssd', 'coherenciaMedia']) assert.equal(n.resumen[k], v.resumen[k]);
+    assert.ok('medidas' in n.resumen && 'reservaVagal' in n.resumen);
+  }
+  assert.equal(todas.get('ec').versionMetricas, undefined);
+  const segs = await datos.segmentosDe('lb');
+  assert.equal(segs.length, 1); // reemplazó, no duplicó
+  const m = segs[0].metricas;
+  assert.ok('tiempoCoherencia' in m && 'frenado' in m);
+  assert.equal(m.desfase, null);
+  assert.equal(m.respuesta, null);
+  assert.ok(m.pulso > 60);
+  assert.equal(await recalcularMetricas(datos), 0);
+});
+
+test('recalcularMetricas: una sesión mala no detiene a las demás', async () => {
+  const { datos } = await almacenViejo();
+  const orig = datos.latidosDe;
+  datos.latidosDe = async (id) => { if (id === 'lb') throw new Error('roto'); return orig(id); };
+  const silencio = console.error; console.error = () => {};
+  try { assert.equal(await recalcularMetricas(datos), 1); } finally { console.error = silencio; }
+});
+
+test('columnas nuevas van al final y las viejas conservan el orden', () => {
+  assert.deepEqual(colHist4.slice(0, 13), ['fecha', 'modo', 'minutos', 'ritmo_guia', 'pulso_medio', 'rmssd_ms',
+    'coherencia_media', 'descartados', 'archivo', 'persona', 'color', 'adaptativo', 'parcial']);
+  assert.deepEqual(colHist4.slice(13), ['tiempo_coherencia_s', 'amplitud', 'desfase_grados', 'acople', 'frenado_pct',
+    'entropia', 'dfa_a1', 'reserva_vagal_pct', 'distracciones', 'reto', 'reactividad_lpm', 'reflejo_lpm',
+    'medio_camino_s', 'vuelta_s', 'rebote_pct', 'interocepcion_pct']);
+  assert.deepEqual(colSeg4.slice(0, 16), ['sesion_id', 'fecha', 'persona', 'tipo_sesion', 'etiqueta', 'color', 'hex',
+    'ritmo', 'inicio_s', 'fin_s', 'medir', 'pulso_medio', 'rmssd_ms', 'coherencia', 'amplitud', 'latidos']);
+  assert.deepEqual(colSeg4.slice(16), ['tiempo_coherencia_s', 'desfase_grados', 'desfase_s', 'acople', 'frenado_pct',
+    'entropia', 'dfa_a1', 'respuesta_color', 'respuesta_frena_lpm', 'respuesta_acelera_lpm', 'distracciones_min',
+    'reserva_vagal_pct']);
+  assert.deepEqual(colLat4.slice(0, 8), ['sesion_id', 't_s', 'rr_ms', 'aceptado', 'pulso', 'fase', 'color', 'ritmo']);
+  assert.deepEqual(colLat4.slice(8), ['llegada_s', 't_real_s', 'ciclo']);
+  const f = filaHist4({ fecha: '2026-11-30T08:00:00', tipo: 'linea-base' }, { pulsoMedio: 70 });
+  assert.equal(f.tiempo_coherencia_s, '');
+});
+
+test('filaSegmento: columnas nuevas desde las métricas', () => {
+  const f = filaSegmento({ sesionId: 'x', inicio_s: 0, fin_s: 60, medir: true, metricas: {
+    tiempoCoherencia: 42.34, desfase: { grados: 12.6, segundos: 0.56, acople: 0.876 }, frenado: 51.4,
+    entropia: 1.23456, dfaA1: 0.9876, respuesta: { tipo: 'frena', frena: -3.26, acelera: 1 },
+    distraccionesMin: 0.5, reservaVagal: 12.4 } });
+  assert.equal(f.tiempo_coherencia_s, 42.3);
+  assert.equal(f.desfase_grados, 13);
+  assert.equal(f.desfase_s, 0.6);
+  assert.equal(f.acople, 0.88);
+  assert.equal(f.entropia, 1.235);
+  assert.equal(f.respuesta_color, 'frena');
+  assert.equal(f.respuesta_frena_lpm, -3.3);
+  assert.equal(f.distracciones_min, 0.5);
+  assert.equal(f.reserva_vagal_pct, 12);
+  assert.equal(filaSegmento({ sesionId: 'x', inicio_s: 0, fin_s: 1 }).acople, '');
+});
+
+test('filasLatidosSesion: ciclo vacío sin guía, en [0,1) con guía', () => {
+  const lat = [{ sesionId: 's', t: 5, rr: 800, aceptado: true, llegada: 5.2 }, { sesionId: 's', t: 5.8, rr: 800, aceptado: true, llegada: 6 }];
+  const sin = filasLatidosSesion({ id: 's' }, lat);
+  assert.equal(sin.length, 2);
+  assert.equal(sin[0].ciclo, '');
+  assert.ok(sin[0].llegada_s !== '');
+  const guia = [{ t: 0, ciclos: 0, ritmo: 6 }, { t: 10, ciclos: 1, ritmo: 6 }, { t: 20, ciclos: 2, ritmo: 6 }];
+  const con = filasLatidosSesion({ id: 's', guia }, lat);
+  for (const f of con) assert.ok(f.ciclo >= 0 && f.ciclo < 1, String(f.ciclo));
+  const viejo = filasLatidosSesion({ id: 's' }, [{ sesionId: 's', t: 1, rr: 800, aceptado: true }]);
+  assert.equal(viejo[0].llegada_s, '');
+  assert.equal(viejo[0].ciclo, '');
+});

@@ -88,6 +88,17 @@ export async function abrirDatos() {
 
     guardarSegmentos: (lista) => poner('segmentos', lista),
 
+    /** Cambia todos los segmentos de una sesión por `lista` (en una sola transacción). */
+    async reemplazarSegmentos(sesionId, lista) {
+      const tx = bd.transaction('segmentos', 'readwrite');
+      const st = tx.objectStore('segmentos');
+      const fin = transaccion(tx);
+      const claves = await pedido(st.index('sesionId').getAllKeys(IDBKeyRange.only(sesionId)));
+      for (const k of claves) st.delete(k);
+      for (const g of lista) st.put(g);
+      await fin;
+    },
+
     async listarSesiones(persona) {
       const r = await pedido(
         bd.transaction('sesiones').objectStore('sesiones').index('persona').getAll(persona),

@@ -5,7 +5,7 @@ import { faseGuia, planSesion, metricasSegmento, elegirRitmo } from './guia.js';
 import { crearAdaptativo } from './adaptativo.js';
 import { resumenSesion } from './resumen.js';
 import { alinearLatidos } from './alinear.js';
-import { lineaBaseDe, ajusteResonancia } from './medidas.js';
+import { lineaBaseDe, ajusteResonancia, cicloEn } from './medidas.js';
 
 const SALTO_RELOJ_S = 3;      // atraso del reloj de latidos que se corrige con la hora real
 const RR_MAX_RELOJ = 3000;    // R-R mayores no suman al reloj (como respiracion.py)
@@ -534,6 +534,38 @@ export async function reconciliarAbandonadas(datos) {
   return enCurso.length;
 }
 
+/**
+ * Al abrir (y tras importar una copia): vuelve a calcular las medidas de las sesiones guardadas con
+ * una versión de métricas anterior a la 2. No toca las que están en curso; una sesión que falla se
+ * deja como estaba. Devuelve cuántas recalculó.
+ */
+export async function recalcularMetricas(datos) {
+  let n = 0;
+  const viejas = (await datos.listarTodas()).filter((s) => !s.enCurso && (s.versionMetricas ?? 1) < VERSION_METRICAS);
+  for (const s of viejas) {
+    try {
+      const [lat, existentes] = await Promise.all([datos.latidosDe(s.id), datos.segmentosDe(s.id)]);
+      const latidos = [...lat].sort((a, b) => a.t - b.t);
+      const sesion = { ...s, versionMetricas: VERSION_METRICAS, marcas: s.marcas ?? [] };
+      const ultimo = latidos.length ? latidos[latidos.length - 1].t : 0;
+      const tFin = Number.isFinite(s.duracion_s) ? Math.max(s.duracion_s, ultimo) : ultimo;
+      const rmssdBase = await rmssdLineaBase(datos, s.persona, sesion);
+      let segmentos = [];
+      try { segmentos = medirSegmentos(reconstruirPlan(s), latidos, tFin, sesion, { rmssdBase }); } catch { segmentos = []; }
+      if (!segmentos.length) segmentos = existentes; // plan que no se pudo rehacer: se conservan
+      if (segmentos !== existentes && typeof datos.reemplazarSegmentos === 'function') {
+        await datos.reemplazarSegmentos(s.id, segmentos);
+      }
+      sesion.resumen = resumenSesion(sesion, latidos, segmentos, { rmssdBase });
+      await datos.guardarSesion(sesion);
+      n++;
+    } catch (e) {
+      console.error(`No se pudo recalcular la sesión ${s?.id}`, e);
+    }
+  }
+  return n;
+}
+
 /** La línea base completa más reciente (las sesiones vienen de la más nueva a la más vieja). */
 export function ultimaLineaBase(sesiones, excluirId = null) {
   const ord = [...sesiones].sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0));
@@ -546,7 +578,9 @@ const num = (x) => typeof x === 'number' && Number.isFinite(x);
 const red = (x, d) => (num(x) ? Number(x.toFixed(d)) : '');
 
 export const columnasSegmentos = ['sesion_id', 'fecha', 'persona', 'tipo_sesion', 'etiqueta', 'color', 'hex',
-  'ritmo', 'inicio_s', 'fin_s', 'medir', 'pulso_medio', 'rmssd_ms', 'coherencia', 'amplitud', 'latidos'];
+  'ritmo', 'inicio_s', 'fin_s', 'medir', 'pulso_medio', 'rmssd_ms', 'coherencia', 'amplitud', 'latidos',
+  'tiempo_coherencia_s', 'desfase_grados', 'desfase_s', 'acople', 'frenado_pct', 'entropia', 'dfa_a1',
+  'respuesta_color', 'respuesta_frena_lpm', 'respuesta_acelera_lpm', 'distracciones_min', 'reserva_vagal_pct'];
 
 export function filaSegmento(g, sesion = {}) {
   const mt = g.metricas || {};
@@ -567,10 +601,23 @@ export function filaSegmento(g, sesion = {}) {
     coherencia: red(mt.coherencia, 0),
     amplitud: red(mt.amplitud, 1),
     latidos: mt.n ?? '',
+    tiempo_coherencia_s: red(mt.tiempoCoherencia, 1),
+    desfase_grados: red(mt.desfase?.grados, 0),
+    desfase_s: red(mt.desfase?.segundos, 1),
+    acople: red(mt.desfase?.acople, 2),
+    frenado_pct: red(mt.frenado, 0),
+    entropia: red(mt.entropia, 3),
+    dfa_a1: red(mt.dfaA1, 3),
+    respuesta_color: mt.respuesta?.tipo ?? '',
+    respuesta_frena_lpm: red(mt.respuesta?.frena, 1),
+    respuesta_acelera_lpm: red(mt.respuesta?.acelera, 1),
+    distracciones_min: red(mt.distraccionesMin, 2),
+    reserva_vagal_pct: red(mt.reservaVagal, 0),
   };
 }
 
-export const columnasLatidos = ['sesion_id', 't_s', 'rr_ms', 'aceptado', 'pulso', 'fase', 'color', 'ritmo'];
+export const columnasLatidos = ['sesion_id', 't_s', 'rr_ms', 'aceptado', 'pulso', 'fase', 'color', 'ritmo',
+  'llegada_s', 't_real_s', 'ciclo'];
 
 export function filaLatido(l) {
   return {
@@ -582,5 +629,22 @@ export function filaLatido(l) {
     fase: l.fase ?? '',
     color: l.color ?? '',
     ritmo: l.ritmo ?? '',
+    llegada_s: red(l.llegada, 3),
+    t_real_s: red(l.tr, 3),
+    ciclo: '',
   };
+}
+
+/** Filas de latidos de una sesión: alinea con la hora real y pone la fracción de ciclo de la guía. */
+export function filasLatidosSesion(sesion, latidos) {
+  const lista = [...(latidos || [])].sort((a, b) => a.t - b.t);
+  let alineados;
+  try { alineados = alinearLatidos(lista); } catch { alineados = lista; }
+  return alineados.map((l) => {
+    const fila = filaLatido(l);
+    if (l.llegada == null) fila.t_real_s = '';
+    const c = cicloEn(sesion?.guia, l.tr ?? l.t);
+    fila.ciclo = num(c) ? red(((c % 1) + 1) % 1, 3) : '';
+    return fila;
+  });
 }

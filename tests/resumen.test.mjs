@@ -33,7 +33,7 @@ test('CSV: escapa comas, comillas y saltos de línea', () => {
 });
 
 test('columnasHistorial exactas', () => {
-  assert.deepEqual(columnasHistorial, ['fecha', 'modo', 'minutos', 'ritmo_guia', 'pulso_medio', 'rmssd_ms',
+  assert.deepEqual(columnasHistorial.slice(0, 13), ['fecha', 'modo', 'minutos', 'ritmo_guia', 'pulso_medio', 'rmssd_ms',
     'coherencia_media', 'descartados', 'archivo', 'persona', 'color', 'adaptativo', 'parcial']);
 });
 

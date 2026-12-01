@@ -3,7 +3,8 @@ import { abrirDatos } from './datos.js';
 import { conectarBanda } from './ble.js';
 import { iniciarDemo } from './demo.js';
 import { ESPECTRO } from './colores.js';
-import { crearSesion, columnasSegmentos, filaSegmento, columnasLatidos, filaLatido, reconciliarAbandonadas } from './sesion.js';
+import { crearSesion, columnasSegmentos, filaSegmento, columnasLatidos, filasLatidosSesion, reconciliarAbandonadas,
+  recalcularMetricas } from './sesion.js';
 import { columnasHistorial, filaHistorial, aCSV, resumenSesion } from './resumen.js';
 import { crearDatosMemoria, datosDeSesion } from './datos-memoria.js';
 import { crearPantallaSesion } from './pantalla-sesion.js';
@@ -388,7 +389,13 @@ async function exportarCSV(cual) {
       columnas = columnasSegmentos;
       nombre = 'segmentos';
     } else {
-      filas = todo.latidos.map((l) => filaLatido(l));
+      const porSesion = new Map();
+      for (const l of todo.latidos) {
+        if (!porSesion.has(l.sesionId)) porSesion.set(l.sesionId, []);
+        porSesion.get(l.sesionId).push(l);
+      }
+      filas = [];
+      for (const [id, lista] of porSesion) filas.push(...filasLatidosSesion(porId.get(id), lista));
       columnas = columnasLatidos;
       nombre = 'latidos';
     }
@@ -426,6 +433,7 @@ async function cargarCopia(ev) {
   }
   try {
     await app.datos.importarJSON(obj);
+    recalcularMetricas(app.datos).catch((e) => console.error('No se pudieron recalcular las sesiones', e));
     const n = Array.isArray(obj.sesiones) ? obj.sesiones.length : 0;
     mensaje('aj-copia-msg', `Copia cargada: ${n} ${n === 1 ? 'sesión' : 'sesiones'}.`);
     app.persona = (await app.datos.leerAjuste('persona', null)) || app.persona;
@@ -553,6 +561,7 @@ async function arrancar() {
       const n = await reconciliarAbandonadas(app.datos);
       if (n) console.info(`Se completaron ${n} sesiones que quedaron sin terminar.`);
     } catch (e) { console.error('No se pudieron completar las sesiones sin terminar', e); }
+    recalcularMetricas(app.datos).catch((e) => console.error('No se pudieron recalcular las sesiones', e));
     if (!(await app.datos.leerAjuste('aviso-visto', false))) mostrarAvisoInicial();
   } catch (e) {
     console.error(e);

@@ -20,6 +20,10 @@ export function crearDatosMemoria() {
       for (const l of lista) latidos.push({ ...copia(l), sesionId });
     },
     async guardarSegmentos(lista) { segmentos.push(...copia(lista)); },
+    async reemplazarSegmentos(sesionId, lista) {
+      for (let i = segmentos.length - 1; i >= 0; i--) if (segmentos[i].sesionId === sesionId) segmentos.splice(i, 1);
+      segmentos.push(...copia(lista));
+    },
     async listarSesiones(persona) {
       return [...sesiones.values()].filter((s) => s.persona === persona).map(copia).sort(masNuevaPrimero);
     },

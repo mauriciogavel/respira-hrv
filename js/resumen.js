@@ -34,7 +34,10 @@ export function resumenSesion(sesion, latidos = [], segmentos = [], ctx = {}) {
 }
 
 export const columnasHistorial = ['fecha', 'modo', 'minutos', 'ritmo_guia', 'pulso_medio', 'rmssd_ms',
-  'coherencia_media', 'descartados', 'archivo', 'persona', 'color', 'adaptativo', 'parcial'];
+  'coherencia_media', 'descartados', 'archivo', 'persona', 'color', 'adaptativo', 'parcial',
+  'tiempo_coherencia_s', 'amplitud', 'desfase_grados', 'acople', 'frenado_pct', 'entropia', 'dfa_a1',
+  'reserva_vagal_pct', 'distracciones', 'reto', 'reactividad_lpm', 'reflejo_lpm', 'medio_camino_s',
+  'vuelta_s', 'rebote_pct', 'interocepcion_pct'];
 
 const redondear = (x, d) => (num(x) ? Number(x.toFixed(d)) : '');
 
@@ -43,6 +46,7 @@ export function filaHistorial(sesion, resumen) {
   const d = new Date(sesion.fecha);
   const valida = !Number.isNaN(d.getTime());
   const dia = valida ? `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` : '';
+  const md = resumen.medidas || {};
   const sello = valida ? `${dia}_${p(d.getHours())}${p(d.getMinutes())}` : String(sesion.fecha);
   return {
     // hora local «AAAA-MM-DD HH:MM», como historial.csv de la Mac
@@ -59,6 +63,18 @@ export function filaHistorial(sesion, resumen) {
     color: sesion.color ? sesion.color.nombre : '',
     adaptativo: sesion.adaptativo ? 1 : 0,
     parcial: sesion.parcial ? 1 : 0,
+    tiempo_coherencia_s: redondear(md.tiempoCoherencia, 1),
+    amplitud: redondear(md.amplitud, 1),
+    desfase_grados: redondear(md.desfase?.grados, 0),
+    acople: redondear(md.desfase?.acople, 2),
+    frenado_pct: redondear(md.frenado, 0),
+    entropia: redondear(md.entropia, 3),
+    dfa_a1: redondear(md.dfaA1, 3),
+    reserva_vagal_pct: redondear(resumen.reservaVagal, 0),
+    distracciones: redondear(resumen.distracciones?.marcas, 0),
+    // reto, reactividad, reflejo, medio camino, vuelta, rebote e interocepción: vacías hasta la tarea 6
+    reto: '', reactividad_lpm: '', reflejo_lpm: '', medio_camino_s: '', vuelta_s: '', rebote_pct: '',
+    interocepcion_pct: '',
   };
 }
 
