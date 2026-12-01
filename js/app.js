@@ -5,6 +5,7 @@ import { iniciarDemo } from './demo.js';
 import { ESPECTRO } from './colores.js';
 import { crearSesion, columnasSegmentos, filaSegmento, columnasLatidos, filaLatido, reconciliarAbandonadas } from './sesion.js';
 import { columnasHistorial, filaHistorial, aCSV, resumenSesion } from './resumen.js';
+import { crearDatosMemoria, datosDeSesion } from './datos-memoria.js';
 import { crearPantallaSesion } from './pantalla-sesion.js';
 import { crearPantallaComparar } from './pantalla-comparar.js';
 import { $, fmtNum, fmtFecha, esc } from './util.js';
@@ -22,7 +23,9 @@ const app = {
   demoAjuste: false,
   get demo() { return this.demoDireccion || this.demoAjuste; },
   banda: null,
+  bandaConectada: false,
   estadoBanda: 'Sin conectar',
+  datosDemo: null, // almacén en memoria: lo de la demostración nunca toca el del celular
   pulsoVivo: null,
   motor: null,
   motorDemo: false,
@@ -219,6 +222,7 @@ async function conectar() {
   if (app.banda) {
     const b = app.banda;
     app.banda = null;
+    app.bandaConectada = false;
     app.pulsoVivo = null;
     app.estadoBanda = 'Sin conectar';
     pintarBanda();
@@ -236,6 +240,7 @@ async function conectar() {
       },
       onEstado: (texto) => {
         app.estadoBanda = texto;
+        app.bandaConectada = /^Conectado/.test(texto);
         if (/^No pude reconectar/.test(texto) && app.banda) {
           const b = app.banda;
           app.banda = null;
@@ -246,6 +251,7 @@ async function conectar() {
     });
   } catch (e) {
     app.banda = null;
+    app.bandaConectada = false;
     app.estadoBanda = mensajeErrorBanda(e);
     if (e?.name !== 'NotFoundError' && !/^Este navegador/.test(e?.message || '')) {
       ayuda.textContent = 'Revisa que la banda esté puesta con los electrodos húmedos y que el Bluetooth esté activo. '
@@ -272,6 +278,8 @@ function empezar() {
     avisoInicio('Escoge de 2 a 4 colores.');
     return;
   }
+  if (app.demo && !app.datosDemo) app.datosDemo = crearDatosMemoria();
+  const datos = datosDeSesion(app.demo, app.datos, app.datosDemo);
   let motor;
   try {
     motor = crearSesion({
@@ -282,7 +290,7 @@ function empezar() {
       ritmo: ritmoSesion(),
       adaptativo: eleccion.tipo === 'color' && eleccion.adaptativo,
       persona: app.persona,
-      datos: app.datos,
+      datos,
     });
   } catch (e) {
     avisoInicio('No se pudo preparar la sesión.');
@@ -292,6 +300,7 @@ function empezar() {
   app.motor = motor;
   app.motorDemo = app.demo;
   app.resultado = null;
+  if (!app.motorDemo) app.banda?.modoSesion(true); // durante la sesión, reconectar sin límite
   if (app.motorDemo) {
     motor.iniciar();
     app.demoActivo = iniciarDemo({
@@ -300,9 +309,10 @@ function empezar() {
     });
   }
   motor.fin
-    .then((r) => { app.resultado = { ok: true, ...r }; },
-      (e) => { console.error(e); app.resultado = { ok: false, error: e, sesion: motor.sesion }; })
+    .then((r) => { app.resultado = { ok: true, ...r, datos, demo: app.motorDemo }; },
+      (e) => { console.error(e); app.resultado = { ok: false, error: e, sesion: motor.sesion, datos, demo: app.motorDemo }; })
     .finally(() => {
+      app.banda?.modoSesion(false);
       app.demoActivo?.parar();
       app.demoActivo = null;
       app.motor = null;
@@ -439,7 +449,20 @@ async function guardarPersona() {
   }
 }
 
+async function pintarPersonas() {
+  let nombres = [];
+  try { nombres = await app.datos.listarPersonas(); } catch { /* sin lista */ }
+  const lista = $('aj-personas');
+  lista.innerHTML = '';
+  for (const n of [...new Set([app.persona, ...nombres])].sort((a, b) => a.localeCompare(b, 'es'))) {
+    const o = document.createElement('option');
+    o.value = n;
+    lista.appendChild(o);
+  }
+}
+
 function pintarAjustes() {
+  pintarPersonas();
   $('aj-persona').value = app.persona;
   mensaje('aj-persona-msg', '');
   $('aj-demo').checked = app.demo;

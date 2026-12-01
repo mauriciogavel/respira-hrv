@@ -51,6 +51,7 @@ export function crearPantallaComparar(app) {
       const partes = [];
       if (fuente !== 'dentro') partes.push(plural(nSes.get(clave) || 0, 'sesión', 'sesiones'));
       if (fuente !== 'entre') partes.push(plural(nBlo.get(clave) || 0, 'bloque', 'bloques'));
+      if (f.ritmos?.length) partes.push(`a ${listaRitmos(f.ritmos)} /min`);
       const pocos = f.coherencia.pocosDatos || f.rmssd.pocosDatos;
       return `<div class="tarjeta cmp-color">
         <div class="cmp-cabeza">
@@ -86,3 +87,9 @@ export function crearPantallaComparar(app) {
 }
 
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+
+/** [5.5, 6] → «5,5 y 6»; con más, separados por punto y coma (la coma es decimal). */
+function listaRitmos(ritmos) {
+  const t = ritmos.map((r) => fmtNum(r));
+  return t.length === 1 ? t[0] : `${t.slice(0, -1).join('; ')} y ${t[t.length - 1]}`;
+}

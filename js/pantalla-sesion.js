@@ -238,7 +238,14 @@ export function crearPantallaSesion(app) {
     let t = app.motorDemo ? 'Latidos simulados (demo).' : app.estadoBanda;
     if (e.errorGuardado) t += ' No se pudieron guardar algunos latidos; se reintentará.';
     poner('ses-banda', t);
+    $('btn-reconectar').hidden = app.motorDemo || !app.banda || app.bandaConectada || app.estadoBanda === 'Reconectando…';
   }
+
+  // Reconectar con la misma banda, sin abrir el selector
+  $('btn-reconectar').addEventListener('click', () => {
+    $('btn-reconectar').hidden = true;
+    app.banda?.reconectar().catch(() => {});
+  });
 
   // ------------------------------------------------------------ terminar (dos toques)
   const btnTerminar = $('btn-terminar');
@@ -327,14 +334,17 @@ export function crearPantallaSesion(app) {
         ${tarjetaValor('Coherencia media', fmtEntero(res.coherenciaMedia), '%')}
         ${tarjetaValor('Tiempo en alta', fmtEntero(res.pctAlta), '%')}
       </div>`;
-    if (s.parcial) {
+    if (s.faltaronDatos) {
+      html += '<p class="aviso-suave">Faltaron datos en parte de la sesión; se guardó como incompleta.</p>';
+    } else if (s.parcial) {
       html += `<p class="nota">Se guardó como incompleta${s.tipo === 'color' ? ': no entra en la comparación de colores' : ''}.</p>`;
     }
+    if (r.demo) html += '<p class="nota">Sesión de demostración: no se guardó en el celular ni cambia tu ritmo.</p>';
     if (s.tipo === 'calibracion') html += htmlCalibracion(r);
     if (s.tipo === 'bloques') html += htmlBloques(r.segmentos);
-    html += await htmlLineaBase(s);
+    html += await htmlLineaBase(s, r.datos || app.datos);
     cont.innerHTML = html;
-    $('btn-fin-comparar').hidden = !(s.tipo === 'color' || s.tipo === 'bloques');
+    $('btn-fin-comparar').hidden = r.demo || !(s.tipo === 'color' || s.tipo === 'bloques');
   }
 
   function tarjetaValor(rotulo, valor, unidad) {
@@ -378,9 +388,9 @@ export function crearPantallaSesion(app) {
     return html + '</tbody></table></div>';
   }
 
-  async function htmlLineaBase(s) {
+  async function htmlLineaBase(s, datos) {
     let base = null;
-    try { base = ultimaLineaBase(await app.datos.listarSesiones(s.persona), s.id); } catch { /* sin comparación */ }
+    try { base = ultimaLineaBase(await datos.listarSesiones(s.persona), s.id); } catch { /* sin comparación */ }
     const esBase = s.tipo === 'linea-base';
     if (!base) {
       return esBase ? '' : '<p class="nota">Aún no tienes línea base. Haz una desde Inicio para comparar.</p>';

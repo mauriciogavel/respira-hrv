@@ -115,6 +115,7 @@
         <canvas id="lienzo-curva" aria-hidden="true"></canvas>
       </div>
       <p id="ses-banda" class="nota centro"></p>
+      <button id="btn-reconectar" class="boton secundario" type="button" hidden>Reconectar</button>
       <button id="btn-terminar" class="boton peligro" type="button">Terminar</button>
     </section>
 
@@ -150,9 +151,11 @@
       <div class="tarjeta">
         <label class="rotulo" for="aj-persona">Nombre</label>
         <div class="fila-tarjeta">
-          <input id="aj-persona" class="campo" type="text" autocomplete="off" maxlength="40">
+          <input id="aj-persona" class="campo" type="text" autocomplete="off" maxlength="40" list="aj-personas">
           <button id="btn-persona" class="boton secundario" type="button">Guardar</button>
         </div>
+        <datalist id="aj-personas"></datalist>
+        <p class="nota">Cada nombre tiene su propio historial y su ritmo.</p>
         <p id="aj-persona-msg" class="nota"></p>
       </div>
 
@@ -174,6 +177,7 @@
             <input id="aj-cargar" type="file" accept="application/json,.json">
           </label>
         </div>
+        <p class="nota">Las sesiones se suman; el historial de tu ritmo se reemplaza por el de la copia.</p>
         <p id="aj-copia-msg" class="nota"></p>
       </div>
 
