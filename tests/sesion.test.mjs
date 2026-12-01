@@ -5,6 +5,7 @@ import { crearSesion, ultimaLineaBase, filaSegmento, filaLatido, columnasSegment
 import { crearDatosMemoria, datosDeSesion } from '../js/datos-memoria.js';
 import { crearFiltro, rmssd } from '../js/calc.js';
 import { faseGuia, planSesion } from '../js/guia.js';
+import { cicloEn } from '../js/medidas.js';
 import { ESPECTRO, GRIS } from '../js/colores.js';
 
 const ROJO = ESPECTRO[1];
@@ -779,4 +780,49 @@ test('Review Focus 1: reconciliarSesion de una sesión vieja da las mismas métr
   });
   assert.deepEqual(sesion.resumen, { pulsoMedio: 67.72783505154639, rmssd: 28.294459639317935,
     coherenciaMedia: null, pctAlta: null, descartados: 0, parcial: true });
+});
+
+// --- fix round 1 (medidas nuevas) -----------------------------------------------------
+
+test('coherenciaAlta en vivo usa solo los latidos del segmento: coincide con tiempoCoherencia (bloque 2)', async () => {
+  const ctx = nueva({ config: { tipo: 'bloques', colores: [ROJO, AZUL], ritmo: 6 } });
+  const bloque2 = ctx.s.plan.filter((g) => g.medir)[1];
+  let visto = null;
+  while (!ctx.s.terminada) {
+    latirSegunGuia(ctx, 1);
+    const e = ctx.s.estado();
+    if (e.segmento.inicio_s !== bloque2.inicio_s) continue;
+    if (e.t < bloque2.inicio_s + 40) assert.equal(e.coherenciaAlta, null, `t ${e.t}`);
+    if (e.coherenciaAlta !== null) visto = e.coherenciaAlta;
+  }
+  const r = await ctx.s.fin;
+  const g = r.segmentos.find((x) => x.inicio_s === bloque2.inicio_s);
+  const guardado = g.metricas.tiempoCoherencia;
+  assert.ok(Number.isFinite(guardado), `tiempoCoherencia ${guardado}`);
+  assert.ok(visto !== null, 'coherenciaAlta en el bloque 2');
+  assert.ok(Math.abs(visto - guardado) <= 3, `en vivo ${visto} vs guardado ${guardado}`);
+});
+
+test('guía: al detenerse queda un punto de cierre; cicloEn coincide con la guía de la pantalla antes de cada Observa', () => {
+  const ctx = nueva({ config: { tipo: 'bloques', colores: [ROJO, AZUL], ritmo: 6 } });
+  const observas = ctx.s.plan.filter((g) => g.observar).map((g) => g.inicio_s);
+  ctx.s.iniciar();
+  const muestras = [];
+  while (ctx.s.tiempo() < 275) {
+    ctx.r.pasar(0.05); ctx.s.tic();
+    const t = ctx.s.tiempo();
+    const g = ctx.s.guia();
+    if (g && observas.some((o) => t >= o - 1 && t < o)) {
+      const periodo = 60 / g.ritmo;
+      const x = g.fase === 'Inhala' ? 0.5 - g.falta_s / periodo : 1 - g.falta_s / periodo;
+      muestras.push({ t, x });
+    }
+  }
+  assert.ok(muestras.length > 30, `muestras ${muestras.length}`);
+  for (const { t, x } of muestras) {
+    const c = cicloEn(ctx.s.sesion.guia, t);
+    assert.ok(c !== null, `t ${t}`);
+    const dif = Math.abs((((c % 1) - x) % 1 + 1.5) % 1 - 0.5);
+    assert.ok(dif < 1e-6, `t ${t}: ciclo ${c} vs pantalla ${x}`);
+  }
 });

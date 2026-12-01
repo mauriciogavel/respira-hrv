@@ -112,8 +112,16 @@ export function crearSesion({
     const seg = plan[indiceEn(t)];
     const base = ritmoBase(seg);
     let dt = t - tGuia;
+    if (base === null) {
+      if (ritmoGuia !== null) {             // punto de cierre: la guía corrió hasta el inicio de este segmento
+        const tAlto = Math.max(tGuia, seg.inicio_s);
+        sesion.guia.push({ t: tAlto, ciclos: fase + (tAlto - tGuia) * ritmoGuia / 60, ritmo: ritmoGuia });
+      }
+      tGuia = t;
+      ritmoGuia = null; pendiente = null; fase = 0;
+      return;
+    }
     tGuia = t;
-    if (base === null) { ritmoGuia = null; pendiente = null; fase = 0; return; }
     if (ritmoGuia === null) {               // la guía arranca al inicio del segmento, en Inhala
       ritmoGuia = base;
       fase = 0;
@@ -234,7 +242,7 @@ export function crearSesion({
     } else {
       m.rmssd = null; m.coherencia = null; m.ritmoPico = null;
     }
-    seguirCoherenciaAlta(s);
+    seguirCoherenciaAlta(s, fresco);
     if (adapt && plan[indiceEn(s)].ritmo !== null) {
       const r = adapt.evaluar(s, m.coherencia);
       if (r !== (pendiente ?? ritmoGuia)) pendiente = r === ritmoGuia ? null : r;
@@ -242,13 +250,26 @@ export function crearSesion({
     quizaGuardar(pared);
   }
 
-  /** Primer momento del segmento guiado en curso con 10 s seguidos de coherencia en vivo ≥ 70. */
-  function seguirCoherenciaAlta(s) {
+  /**
+   * Primer momento del segmento guiado en curso con 10 s seguidos de coherencia ≥ 70, con la misma
+   * regla que tiempoHastaCoherencia: la coherencia se calcula solo con los latidos aceptados del
+   * segmento (t ≥ inicio_s), no con la ventana en vivo, que mira hacia el segmento anterior.
+   */
+  function seguirCoherenciaAlta(s, fresco) {
     const i = indiceEn(s);
     if (i !== altaIndice) { altaIndice = i; altaRacha = null; coherenciaAlta = null; }
     const seg = plan[i];
     if (coherenciaAlta !== null || !seg.medir || ritmoBase(seg) === null) return;
-    if (m.coherencia === null || !(m.coherencia >= ALTA_PCT)) { altaRacha = null; return; }
+    let pct = null;
+    if (fresco && aceptados.length) {
+      const desde = Math.max(seg.inicio_s, reloj - VENTANA_SERIE);
+      let k = aceptados.length;
+      while (k > 0 && aceptados[k - 1].t >= desde) k--;
+      const propios = aceptados.slice(k);
+      const c = coherencia(propios.map((l) => l.t), propios.map((l) => l.rr));
+      pct = c ? c.pct : null;
+    }
+    if (pct === null || !(pct >= ALTA_PCT)) { altaRacha = null; return; }
     if (altaRacha && s === altaRacha.ultimo + 1) altaRacha.ultimo = s;
     else altaRacha = { desde: s, ultimo: s };
     if (altaRacha.ultimo - altaRacha.desde + 1 >= ALTA_SEGUIDOS) coherenciaAlta = altaRacha.desde - seg.inicio_s;
