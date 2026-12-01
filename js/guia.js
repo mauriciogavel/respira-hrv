@@ -1,5 +1,6 @@
-import { rmssd, coherencia, amplitudPorCiclo } from './calc.js';
+import { rmssd, amplitudPorCiclo } from './calc.js';
 import { ESPECTRO, GRIS } from './colores.js';
+import { serieCoherencia } from './medidas.js';
 
 const BLANCO = ESPECTRO[0];
 const ASENTAMIENTO_S = 30;
@@ -66,29 +67,16 @@ export function planSesion(tipo, opts = {}, rng = Math.random) {
   throw new Error(`Tipo de sesión desconocido: ${tipo}`);
 }
 
-const SERIE_S = 120;      // latidos que se pasan a coherencia() cada segundo (ella recorta a 64 s)
-const FRESCO_S = 3;      // un segundo sin latidos recientes (banda caída) no cuenta
-
 /**
  * Coherencia media de un segmento: un valor por cada segundo del reloj de latidos, calculado
  * solo con los latidos aceptados del segmento desde inicio_s + 30 hasta ese segundo.
  * coherencia() pide ≥ 45 s y 20 latidos, así que el primer valor aparece hacia los 75 s.
  */
 function coherenciaMedia(sel, seg) {
-  const ts = sel.map((l) => l.t);
-  const rr = sel.map((l) => l.rr);
-  const desde = seg.inicio_s + ASENTAMIENTO_S;
+  const serie = serieCoherencia(sel, seg.inicio_s + ASENTAMIENTO_S, seg.fin_s);
   let suma = 0;
-  let cuenta = 0;
-  let ini = 0;
-  let fin = 0;
-  for (let s = desde + 1; s <= seg.fin_s + 1e-9; s += 1) {
-    while (fin < ts.length && ts[fin] <= s) fin++;
-    if (fin === 0 || s - ts[fin - 1] > FRESCO_S) continue;
-    while (ts[ini] < s - SERIE_S) ini++;
-    const c = coherencia(ts.slice(ini, fin), rr.slice(ini, fin));
-    if (c) { suma += c.pct; cuenta++; }
-  }
+  for (const x of serie) suma += x.pct;
+  const cuenta = serie.length;
   return cuenta ? suma / cuenta : null;
 }
 

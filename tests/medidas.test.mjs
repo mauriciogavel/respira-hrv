@@ -4,7 +4,12 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { alinearLatidos } from '../js/alinear.js';
-import { paresConsecutivos, frenadoGuzik, entropiaMuestral, dfaAlfa1, medidasForma } from '../js/medidas.js';
+import {
+  paresConsecutivos, frenadoGuzik, entropiaMuestral, dfaAlfa1, medidasForma,
+  serieCoherencia, tiempoHastaCoherencia, pulsoEn, cicloEn, desfasePulsoRespiracion,
+  ajusteResonancia, respuestaColor, analizarDistracciones, lineaBaseDe, reservaVagal,
+} from '../js/medidas.js';
+import { metricasSegmento } from '../js/guia.js';
 
 const aqui = dirname(fileURLToPath(import.meta.url));
 const fx = JSON.parse(readFileSync(join(aqui, 'fixtures', 'medidas.json'), 'utf8'));
@@ -161,4 +166,145 @@ test('dfaAlfa1: serie constante o con NaN da null, nunca NaN', () => {
   assert.equal(dfaAlfa1(new Array(150).fill(900)), null);
   const conNaN = fx[0].rr.slice(0, 150); conNaN[10] = NaN;
   assert.equal(dfaAlfa1(conNaN), null);
+});
+
+// ---------- Tarea 2: coherencia, fase, color, distracción y reserva ----------
+
+// Latidos cuyo pulso instantáneo es f(t) (t = reloj de latidos = tr).
+function latidosDePulso(f, hasta_s, huecos = []) {
+  const out = [];
+  let t = 0;
+  while (t < hasta_s) {
+    let rr = 60000 / f(t);
+    for (let k = 0; k < 20; k++) rr = 60000 / f(t + rr / 1000);   // el pulso del latido es el de su propio instante
+    t += rr / 1000;
+    if (huecos.some(([a, b]) => t >= a && t < b)) continue;
+    out.push({ t, tr: t, rr, aceptado: true });
+  }
+  return out;
+}
+
+test('serieCoherencia: su media es la coherencia de metricasSegmento', () => {
+  const lats = latidosDePulso((t) => 60000 / (1000 + 100 * Math.sin(2 * Math.PI * t / 10)), 200);
+  const seg = { inicio_s: 0, fin_s: 200, ritmo: 6 };
+  const sel = lats.filter((l) => l.t >= 30 && l.t < 200);
+  const serie = serieCoherencia(sel, 30, 200);
+  assert.ok(serie.length > 50);
+  assert.ok(serie[0].s > 45, 'coherencia pide ≥ 45 s de datos');
+  const media = serie.reduce((a, x) => a + x.pct, 0) / serie.length;
+  assert.equal(media, metricasSegmento(lats, seg).coherencia);
+});
+
+test('tiempoHastaCoherencia: oscilación pura a 6/min vs ruido blanco', () => {
+  const lats = latidosDePulso((t) => 60000 / (1000 + 100 * Math.sin(2 * Math.PI * t / 10)), 200);
+  const seg = { inicio_s: 0, fin_s: 200 };
+  const tt = tiempoHastaCoherencia(lats, seg);
+  assert.ok(tt >= 45 && tt <= 60, `tt = ${tt}`);
+  const rnd = azar(3);
+  const ruido = [];
+  let t = 0;
+  while (t < 200) { const rr = 800 + rnd() * 200; t += rr / 1000; ruido.push({ t, rr, aceptado: true }); }
+  assert.equal(tiempoHastaCoherencia(ruido, seg), null);
+  assert.equal(tiempoHastaCoherencia([], seg), null);
+});
+
+test('pulsoEn: interpola, null con huecos de más de 3 s y sin tr usa t', () => {
+  const lats = latidosDePulso(() => 60, 30, [[10, 16]]);
+  const [a, b, c] = pulsoEn(lats, [5.5, 12, 20.5]);
+  assert.ok(Math.abs(a - 60) < 1e-9 && Math.abs(c - 60) < 1e-9);
+  assert.equal(b, null);
+  const viejos = lats.map(({ tr, ...r }) => r);
+  assert.ok(Math.abs(pulsoEn(viejos, [5.5])[0] - 60) < 1e-9);
+  assert.deepEqual(pulsoEn([], [1]), [null]);
+});
+
+test('cicloEn: interpola y respeta cambios de ritmo y huecos', () => {
+  const g = [{ t: 0, ciclos: 0, ritmo: 6 }, { t: 1, ciclos: 0.1, ritmo: 6 }, { t: 5, ciclos: 0.5, ritmo: 6 },
+    { t: 5.5, ciclos: 0.55, ritmo: 5 }];
+  assert.ok(Math.abs(cicloEn(g, 0.5) - 0.05) < 1e-12);
+  assert.ok(Math.abs(cicloEn(g, 3) - 0.3) < 1e-12);
+  assert.ok(Math.abs(cicloEn(g, 5.25) - 0.525) < 1e-12);   // ritmos distintos pero a 0,5 s
+  const h = [{ t: 0, ciclos: 0, ritmo: 6 }, { t: 5, ciclos: 0.5, ritmo: 5 }];
+  assert.equal(cicloEn(h, 2), null);
+  assert.equal(cicloEn(g, 99), null);
+  assert.equal(cicloEn([], 1), null);
+});
+
+function guiaA6(hasta_s) {
+  return Array.from({ length: hasta_s + 1 }, (_, t) => ({ t, ciclos: t / 10, ritmo: 6 }));
+}
+const pulsoConPico = (x0) => (t) => 70 + 5 * Math.cos(2 * Math.PI * (((t / 10) % 1) - x0));
+
+test('desfasePulsoRespiracion: pulso que lleva 36° al volumen', () => {
+  const seg = { inicio_s: 0, fin_s: 150, ritmo: 6 };
+  const r = desfasePulsoRespiracion(latidosDePulso(pulsoConPico(0.4), 150), guiaA6(150), seg);
+  assert.ok(Math.abs(r.grados - 36) < 3, `grados ${r.grados}`);
+  assert.ok(Math.abs(r.segundos - 1) < 0.1, `segundos ${r.segundos}`);
+  assert.ok(r.acople > 0.95);
+  const r2 = desfasePulsoRespiracion(latidosDePulso(pulsoConPico(0.6), 150), guiaA6(150), seg);
+  assert.ok(Math.abs(r2.grados + 36) < 3, `grados ${r2.grados}`);
+  assert.equal(desfasePulsoRespiracion(latidosDePulso(pulsoConPico(0.4), 150), null, seg), null);
+  assert.equal(desfasePulsoRespiracion(latidosDePulso(pulsoConPico(0.4), 150), [], seg), null);
+  assert.equal(desfasePulsoRespiracion([], guiaA6(150), seg), null);
+});
+
+test('ajusteResonancia: cruce por cero de la recta', () => {
+  const r = ajusteResonancia([{ ritmo: 6.5, grados: -20, acople: 0.9 }, { ritmo: 6, grados: -5, acople: 0.9 },
+    { ritmo: 5.5, grados: 10, acople: 0.9 }]);
+  assert.ok(Math.abs(r.ritmo - 5.83) < 0.01, `ritmo ${r.ritmo}`);
+  assert.ok(Math.abs(r.pendiente + 30) < 1e-9);
+  assert.equal(ajusteResonancia([{ ritmo: 6.5, grados: -20, acople: 0.9 }, { ritmo: 6, grados: -5, acople: 0.9 },
+    { ritmo: 5.5, grados: 10, acople: 0.1 }]), null);
+  assert.equal(ajusteResonancia([{ ritmo: 6.5, grados: 0, acople: 1 }, { ritmo: 6, grados: 0, acople: 1 },
+    { ritmo: 5.5, grados: 0, acople: 1 }]), null);
+  assert.equal(ajusteResonancia([{ ritmo: 6.5, grados: 100, acople: 1 }, { ritmo: 6, grados: 90, acople: 1 },
+    { ritmo: 5.5, grados: 80, acople: 1 }]), null);
+});
+
+test('respuestaColor: frena, sin cambio y hueco', () => {
+  const f = (t) => (t >= 61 && t <= 66 ? 67 : 70);
+  const r = respuestaColor(latidosDePulso(f, 90), 60);
+  assert.equal(r.curva.length, 31);
+  assert.equal(r.tipo, 'frena');
+  assert.ok(Math.abs(r.frena + 3) < 1e-6, `frena ${r.frena}`);
+  assert.ok(Math.abs(r.base - 70) < 1e-6);
+  assert.equal(respuestaColor(latidosDePulso(() => 70, 90), 60).tipo, 'sin cambio');
+  assert.equal(respuestaColor(latidosDePulso(f, 90, [[62, 66.5]]), 60), null);
+  const sube = respuestaColor(latidosDePulso((t) => (t >= 61 && t <= 66 ? 74 : 70), 90), 60);
+  assert.equal(sube.tipo, 'acelera');
+});
+
+test('analizarDistracciones: caídas y coincidencias con marcas', () => {
+  const serie = Array.from({ length: 300 }, (_, i) => ({ s: i + 1, pct: i + 1 === 100 ? 40 : 70 }));
+  const a = analizarDistracciones(serie, [{ t: 110 }], 300);
+  assert.equal(a.caidas, 1);
+  assert.equal(a.coincidencias, 1);
+  assert.equal(a.marcas, 1);
+  assert.ok(Math.abs(a.porMinuto - 0.2) < 1e-12);
+  assert.ok(Math.abs(a.caidasPorMinuto - 0.2) < 1e-12);
+  assert.equal(analizarDistracciones(serie, [{ t: 200 }], 300).coincidencias, 0);
+  const dos = serie.map((x) => (x.s === 200 || x.s === 210 ? { s: x.s, pct: 40 } : { s: x.s, pct: 70 }));
+  assert.equal(analizarDistracciones(dos, [], 300).caidas, 1);
+  const nada = analizarDistracciones([], [], 300);
+  assert.deepEqual([nada.marcas, nada.caidas, nada.coincidencias], [0, 0, 0]);
+  assert.equal(analizarDistracciones([], [], 0).porMinuto, null);
+});
+
+test('lineaBaseDe: misma persona, no parcial, dentro de 12 h, la más reciente', () => {
+  const h = (n) => new Date(Date.parse('2026-12-01T20:00:00Z') - n * 3600e3).toISOString();
+  const mk = (id, persona, horas, extra = {}) => ({ id, persona, fecha: h(horas), tipo: 'linea-base', parcial: false, resumen: {}, ...extra });
+  const sesion = { id: 'x', persona: 'a', fecha: h(0), tipo: 'color' };
+  const lista = [mk('lejos', 'a', 13), mk('otra', 'b', 1), mk('parcial', 'a', 1, { parcial: true }),
+    mk('sinres', 'a', 1, { resumen: null }), mk('vieja', 'a', 8), mk('buena', 'a', 3), { ...mk('color', 'a', 2), tipo: 'color' }];
+  assert.equal(lineaBaseDe(lista, sesion).id, 'buena');
+  assert.equal(lineaBaseDe(lista.filter((s) => s.id !== 'buena'), sesion).id, 'vieja');
+  assert.equal(lineaBaseDe([mk('lejos', 'a', 13)], sesion), null);
+  assert.equal(lineaBaseDe([], sesion), null);
+});
+
+test('reservaVagal: porcentaje sobre la línea base', () => {
+  assert.equal(reservaVagal(30, 20), 50);
+  assert.equal(reservaVagal(null, 20), null);
+  assert.equal(reservaVagal(30, 0), null);
+  assert.equal(reservaVagal(30, undefined), null);
 });
