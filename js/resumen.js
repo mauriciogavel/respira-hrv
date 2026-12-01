@@ -40,7 +40,7 @@ export const columnasHistorial = ['fecha', 'modo', 'minutos', 'ritmo_guia', 'pul
   'coherencia_media', 'descartados', 'archivo', 'persona', 'color', 'adaptativo', 'parcial',
   'tiempo_coherencia_s', 'amplitud', 'desfase_grados', 'acople', 'frenado_pct', 'entropia', 'dfa_a1',
   'reserva_vagal_pct', 'distracciones', 'reto', 'reactividad_lpm', 'reflejo_lpm', 'medio_camino_s',
-  'vuelta_s', 'rebote_pct', 'interocepcion_pct', 'programa', 'luz_y_sonido'];
+  'vuelta_s', 'rebote_pct', 'interocepcion_pct', 'programa', 'luz_y_sonido', 'estres', 'energia', 'recuperacion'];
 
 const redondear = (x, d) => (num(x) ? Number(x.toFixed(d)) : '');
 
@@ -86,6 +86,10 @@ export function filaHistorial(sesion, resumen) {
     interocepcion_pct: redondear(resumen.interocepcion?.precision, 0),
     programa: sesion.programa ?? '',
     luz_y_sonido: textoEstimulos(sesion.estimulos),
+    // chequeo diario: vacías en los demás tipos
+    estres: redondear(resumen.chequeo?.puntajes?.estres, 0),
+    energia: redondear(resumen.chequeo?.puntajes?.energia, 0),
+    recuperacion: redondear(resumen.chequeo?.puntajes?.recuperacion, 0),
   };
 }
 

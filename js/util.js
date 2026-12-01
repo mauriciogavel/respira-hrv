@@ -39,6 +39,7 @@ export const NOMBRES_TIPO = {
   interocepcion: 'Interocepción',
   recuperacion: 'Recuperación',
   programa: 'Programa',
+  chequeo: 'Chequeo diario',
 };
 
 /** Cómo poner el frío en la cara: se lee antes de empezar (durante el reto no se ve la pantalla). */

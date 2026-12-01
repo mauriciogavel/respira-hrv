@@ -6,6 +6,7 @@ import { crearAdaptativo } from './adaptativo.js';
 import { resumenSesion } from './resumen.js';
 import { alinearLatidos } from './alinear.js';
 import { lineaBaseDe, ajusteResonancia, cicloEn } from './medidas.js';
+import { resumenChequeo } from './chequeo.js';
 import {
   conPlanVivo, segundosFijos, planGuardable, planDeGuardada, cerrarSegmento, repetirTanda, tandaConSenal,
   coberturaDe, medidasRetos, confianzaDe, REPETICIONES_MAX,
@@ -420,6 +421,7 @@ export function crearSesion({
 
     sesion.resumen = resumenSesion(sesion, latidos, segmentos, { rmssdBase });
     if (vivo) agregarMedidasRetos(sesion, plan, latidos, tFin);
+    if (tipo === 'chequeo') await agregarChequeo(datos, persona, sesion, latidos);
     await datos.guardarSesion(sesion);
     return { guardada: true, sesion, segmentos, calibracion };
   }
@@ -529,6 +531,17 @@ function agregarMedidasRetos(sesion, plan, latidos, tFin) {
   }
 }
 
+/** Chequeo diario: medidas y puntajes contra tus chequeos anteriores. Nunca lanza. */
+async function agregarChequeo(datos, persona, sesion, latidos) {
+  let previas = [];
+  try { if (typeof datos?.listarSesiones === 'function') previas = (await datos.listarSesiones(persona)) || []; } catch { previas = []; }
+  try {
+    sesion.resumen.chequeo = resumenChequeo([...latidos].sort((a, b) => a.t - b.t), sesion, previas);
+  } catch (e) {
+    console.error('No se pudieron calcular los puntajes del chequeo', e);
+  }
+}
+
 /** RMSSD de la línea base de las 12 h anteriores, o null (sin listarSesiones o si falla). */
 async function rmssdLineaBase(datos, persona, sesion) {
   try {
@@ -627,6 +640,7 @@ export function reconciliarSesion(s, latidos = [], segmentosExistentes = []) {
   }
   sesion.resumen = resumenSesion(sesion, lat, todos);
   if (conPlanVivo(s.tipo)) agregarMedidasRetos(sesion, plan, lat, tFin);
+  if (s.tipo === 'chequeo') sesion.resumen.chequeo = resumenChequeo(lat, sesion); // incompleto: medidas sin puntajes
   return { sesion, segmentos };
 }
 
@@ -666,6 +680,12 @@ export async function recalcularMetricas(datos) {
         await datos.reemplazarSegmentos(s.id, segmentos);
       }
       sesion.resumen = resumenSesion(sesion, latidos, segmentos, { rmssdBase });
+      if (s.tipo === 'chequeo') {
+        // sin latidos no se puede rehacer: se conservan los puntajes que tenía
+        sesion.resumen.chequeo = latidos.length
+          ? resumenChequeo(latidos, sesion, await datos.listarSesiones?.(s.persona) ?? [])
+          : (s.resumen?.chequeo ?? null);
+      }
       await datos.guardarSesion(sesion);
       n++;
     } catch (e) {

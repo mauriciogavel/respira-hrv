@@ -5,6 +5,8 @@ import { $, fmtNum, fmtEntero, fmtFecha, fmtReloj, esc, rgbDeHex, NOMBRES_TIPO, 
 import { htmlMasMedidas, htmlRecuperacion, htmlInterocepcion, textoSugerencia, tituloFin, avisoFin } from './fin-medidas.js';
 import { pitido, prepararAudio, campana, vibrarFase, binaural, pararBinaural } from './sonido.js';
 import { PROGRAMAS, hzPrograma, brilloEn, luzPantalla } from './programas.js';
+import { ASENTAMIENTO_CHEQUEO_S } from './chequeo.js';
+import { htmlChequeoFin } from './pantalla-tendencia.js';
 
 const TRANSICION_COLOR_MS = 1500;   // cambio de color siempre suave (≥ 1 s)
 const VEL_MAX_APERTURA = 0.6;       // por segundo: evita saltos de tamaño
@@ -279,6 +281,7 @@ export function crearPantallaSesion(app) {
   function etiquetaSesion(m, e) {
     const s = m.sesion;
     if (s.tipo === 'linea-base') return 'Línea base';
+    if (s.tipo === 'chequeo') return 'Chequeo diario';
     if (s.tipo === 'calibracion') {
       const n = m.plan.filter((g) => g.medir && g.inicio_s <= e.t).length;
       return `Calibración · ${Math.max(1, n)} de 5`;
@@ -378,7 +381,7 @@ export function crearPantallaSesion(app) {
     mostrarSi('ses-pregunta', e.iniciada && clase === 'pregunta');
     mostrarSi('btn-entre', clase === 'entrar');
     mostrarSi('btn-sali', clase === 'agua');
-    mostrarSi('btn-distraje', e.iniciada && !esInter && !SIN_DISTRAJE.includes(clase));
+    mostrarSi('btn-distraje', e.iniciada && !esInter && tipo !== 'chequeo' && !SIN_DISTRAJE.includes(clase));
     if (esInter) pintarFondo(seg.color.hex);
 
     let fase;
@@ -420,7 +423,8 @@ export function crearPantallaSesion(app) {
         sub = 'Respira libre';
       } else if (clase === 'calma') fase = 'Calma';
       else if (clase === 'recuperacion') fase = 'Recuperación';
-      else fase = tipo === 'linea-base' ? 'Respira normal' : 'Respira libre';
+      else fase = tipo === 'linea-base' || tipo === 'chequeo' ? 'Respira normal' : 'Respira libre';
+      if (tipo === 'chequeo') sub = e.t < ASENTAMIENTO_CHEQUEO_S ? 'Sentado y quieto, sin hablar. Acomódate.' : 'Sentado y quieto, sin hablar.';
       if (clase === 'calma' || clase === 'recuperacion') sub = subCalma(m.sesion.reto, clase);
       if (tipo === 'calibracion') sub = `Siguiente ritmo en ${fmtReloj(seg.fin_s - e.t)}`;
     } else if (e.enPausa) {
@@ -624,6 +628,7 @@ export function crearPantallaSesion(app) {
     let previas = [];
     try { previas = (await datos.listarSesiones(s.persona)) || []; } catch { /* sin historial */ }
     const esReto = s.tipo === 'recuperacion' || s.tipo === 'interocepcion';
+    const esChequeo = s.tipo === 'chequeo';
     let detalle = NOMBRES_TIPO[s.tipo] || s.tipo;
     if (s.tipo === 'color') detalle = `${s.color.nombre}${s.adaptativo ? ' · ritmo adaptativo' : ''}`;
     if (s.tipo === 'programa') detalle = `Programa ${PROGRAMAS[s.programa]?.nombre ?? ''}`;
@@ -632,8 +637,8 @@ export function crearPantallaSesion(app) {
       <div class="resumen">
         ${s.tipo !== 'interocepcion' ? tarjetaValor('Pulso medio', fmtEntero(res.pulsoMedio), 'lpm') : ''}
         ${s.tipo !== 'interocepcion' ? tarjetaValor('Variabilidad', fmtNum(res.rmssd, 1), 'ms') : ''}
-        ${esReto ? '' : tarjetaValor('Coherencia media', fmtEntero(res.coherenciaMedia), '%')}
-        ${esReto ? '' : tarjetaValor('Tiempo en alta', fmtEntero(res.pctAlta), '%')}
+        ${esReto || esChequeo ? '' : tarjetaValor('Coherencia media', fmtEntero(res.coherenciaMedia), '%')}
+        ${esReto || esChequeo ? '' : tarjetaValor('Tiempo en alta', fmtEntero(res.pctAlta), '%')}
       </div>`;
     html += avisoFin(s, r.demo);
     if (r.demo) html += '<p class="nota">Sesión de demostración: no se guardó en el celular ni cambia tu ritmo.</p>';
@@ -641,8 +646,9 @@ export function crearPantallaSesion(app) {
     if (s.tipo === 'bloques' || s.tipo === 'programa') html += htmlBloques(r.segmentos);
     if (s.tipo === 'recuperacion') html += htmlRecuperacion(s, previas);
     else if (s.tipo === 'interocepcion') html += htmlInterocepcion(s, previas);
+    else if (esChequeo) html += htmlChequeoFin(s, previas);
     else html += await htmlLineaBase(s, datos);
-    if (!esReto) {
+    if (!esReto && !esChequeo) {
       html += htmlMasMedidas({ sesion: s, segmentos: r.segmentos, sugerencia: sugerenciaResonancia(s, previas),
         hayLineaBase: !!lineaBaseDe(previas, s) });
     }
