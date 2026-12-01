@@ -42,7 +42,6 @@ test('alinearLatidos: tr cae a menos de 0,1 s de la hora real', () => {
       proximoPaquete += 1;
     }
   }
-  const sinPaquete = latidos.filter((l) => l.llegada === undefined);
   const utiles = latidos.filter((l) => l.llegada !== undefined);
   assert.ok(utiles.length > 300);
   const res = alinearLatidos(utiles);
@@ -52,7 +51,59 @@ test('alinearLatidos: tr cae a menos de 0,1 s de la hora real', () => {
     assert.ok(Math.abs(l.tr - v) < 0.1, `latido ${i}: tr ${l.tr} vs ${v}`);
   });
   assert.equal(utiles[0].tr, undefined, 'no modifica las entradas');
-  assert.ok(sinPaquete.length >= 0);
+});
+
+// Simula latidos con un reloj de latidos que se desvía de la hora real (deriva en s por s).
+function simularConDeriva(deriva, semilla) {
+  const rnd = azar(semilla);
+  const latidos = [], verdad = [], pendientes = [];
+  let real = 0, proximo = 1;
+  for (let i = 0; i < 400; i++) {
+    const rr = 800 + rnd() * 200;
+    real += rr / 1000;
+    const l = { t: real - deriva * real, rr, aceptado: true };
+    latidos.push(l); verdad.push(real + 5.3); pendientes.push(l);
+    if (real >= proximo) {
+      const llegada = real + 5.3 + rnd() * 0.08;
+      for (const p of pendientes) p.llegada = llegada;
+      pendientes.length = 0;
+      proximo += 1;
+    }
+  }
+  return { latidos, verdad };
+}
+
+test('alinearLatidos: sigue una deriva del reloj (el mínimo es local, no global)', () => {
+  const { latidos, verdad } = simularConDeriva(0.005, 11); // 0,5 s cada 100 s
+  const utiles = latidos.map((l, i) => [l, verdad[i]]).filter(([l]) => l.llegada !== undefined);
+  const res = alinearLatidos(utiles.map(([l]) => l));
+  res.forEach((l, i) => {
+    assert.ok(Math.abs(l.tr - utiles[i][1]) < 0.1, `latido ${i}: tr ${l.tr} vs ${utiles[i][1]}`);
+  });
+});
+
+test('alinearLatidos: latidos sin llegada mezclados conservan tr = t', () => {
+  const { latidos, verdad } = simularConDeriva(0.005, 12);
+  const mezcla = latidos.map((l, i) => ({ l, v: verdad[i] }))
+    .filter(({ l }) => l.llegada !== undefined)
+    .map(({ l, v }) => (l.llegada > v + 0 && v > 105 && v < 125 ? { l: { ...l, llegada: undefined }, v } : { l, v }));
+  const sin = mezcla.filter(({ l }) => l.llegada === undefined);
+  assert.ok(sin.length > 5);
+  const res = alinearLatidos(mezcla.map(({ l }) => l));
+  res.forEach((r, i) => {
+    if (mezcla[i].l.llegada === undefined) assert.equal(r.tr, mezcla[i].l.t);
+    else assert.ok(Math.abs(r.tr - mezcla[i].v) < 0.1, `latido ${i}`);
+  });
+});
+
+test('alinearLatidos: sin paquete en la ventana usa el más cercano', () => {
+  // un paquete que abarca 29 s: el primer latido no tiene ningún final de paquete a ±5 s
+  const res = alinearLatidos([
+    { t: 1, rr: 900, aceptado: true, llegada: 35 },
+    { t: 30, rr: 900, aceptado: true, llegada: 35 },
+  ], 5);
+  assert.equal(res[0].tr, 1 + 5);
+  assert.equal(res[1].tr, 30 + 5);
 });
 
 test('alinearLatidos: sin llegada, tr === t', () => {
@@ -104,4 +155,10 @@ test('medidasForma: más de 5 % descartados anula entropía y α1, no el frenado
   assert.equal(typeof m.frenado, 'number');
   const ok = medidasForma(lat(rr));
   assert.ok(ok.entropia !== null && ok.dfaA1 !== null && ok.frenado !== null);
+});
+
+test('dfaAlfa1: serie constante o con NaN da null, nunca NaN', () => {
+  assert.equal(dfaAlfa1(new Array(150).fill(900)), null);
+  const conNaN = fx[0].rr.slice(0, 150); conNaN[10] = NaN;
+  assert.equal(dfaAlfa1(conNaN), null);
 });

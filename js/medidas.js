@@ -69,14 +69,17 @@ export function dfaAlfa1(rr) {
       const ord = (sy - pend * sx) / n;
       for (let k = 0; k < n; k++) residuos += (y[ini + k] - (pend * k + ord)) ** 2;
     }
+    const f = Math.sqrt(residuos / (cajas * n));
+    if (!(f > 0) || !Number.isFinite(f)) return null; // serie constante o con valores no numéricos
     xs.push(Math.log10(n));
-    ys.push(Math.log10(Math.sqrt(residuos / (cajas * n))));
+    ys.push(Math.log10(f));
   }
   const mx = xs.reduce((s, v) => s + v, 0) / xs.length;
   const my = ys.reduce((s, v) => s + v, 0) / ys.length;
   let num = 0, den = 0;
   for (let i = 0; i < xs.length; i++) { num += (xs[i] - mx) * (ys[i] - my); den += (xs[i] - mx) ** 2; }
-  return num / den;
+  const alfa = num / den;
+  return Number.isFinite(alfa) ? alfa : null;
 }
 
 // Medidas de un segmento: usa los aceptados en orden; entropía y α1 se anulan si más de 5 % está descartado.
