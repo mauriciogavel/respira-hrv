@@ -1,0 +1,543 @@
+// Arranque, rutas por hash, pantallas Inicio y Ajustes, y aviso del primer uso.
+import { abrirDatos } from './datos.js';
+import { conectarBanda } from './ble.js';
+import { iniciarDemo } from './demo.js';
+import { ESPECTRO } from './colores.js';
+import { crearSesion, columnasSegmentos, filaSegmento, columnasLatidos, filaLatido } from './sesion.js';
+import { columnasHistorial, filaHistorial, aCSV, resumenSesion } from './resumen.js';
+import { crearPantallaSesion } from './pantalla-sesion.js';
+import { crearPantallaComparar } from './pantalla-comparar.js';
+import { $, fmtNum, fmtFecha, esc } from './util.js';
+
+export const AVISO = 'Esta app es una herramienta de bienestar y relajación. No diagnostica ni trata enfermedades. '
+  + 'Si tienes una condición del corazón, consulta a tu médico antes de usarla.';
+
+const RUTAS = ['inicio', 'sesion', 'fin', 'comparar', 'ajustes'];
+const PERSONA_POR_DEFECTO = 'Mauro';
+
+const app = {
+  datos: null,
+  persona: PERSONA_POR_DEFECTO,
+  demoDireccion: false,
+  demoAjuste: false,
+  get demo() { return this.demoDireccion || this.demoAjuste; },
+  banda: null,
+  estadoBanda: 'Sin conectar',
+  pulsoVivo: null,
+  motor: null,
+  motorDemo: false,
+  demoActivo: null,
+  resultado: null,
+  miRitmo: { actual: null, anterior: null },
+};
+
+const eleccion = {
+  tipo: 'color',
+  minutos: 10,
+  color: ESPECTRO[0],
+  adaptativo: false,
+  colores: [],
+};
+
+// ---------------------------------------------------------------- utilidades locales
+
+function guardarLocal(clave, valor) {
+  try { localStorage.setItem(clave, JSON.stringify(valor)); } catch { /* sin almacenamiento local */ }
+}
+function leerLocal(clave) {
+  try { const v = localStorage.getItem(clave); return v ? JSON.parse(v) : null; } catch { return null; }
+}
+
+function descargar(nombre, texto, tipo) {
+  const blob = new Blob([texto], { type: tipo });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nombre;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+const hoy = () => {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
+
+// ---------------------------------------------------------------- paleta
+
+function colorDeHex(hex) {
+  const h = hex.toLowerCase();
+  return ESPECTRO.find((c) => c.hex.toLowerCase() === h) || { nombre: `Otro ${h.toUpperCase()}`, hex: h };
+}
+
+/** Selector de color: 13 muestras + «Otro color». `multiple`: de 2 a 4, en orden de elección. */
+function crearPaleta(contenedor, { multiple = false, max = 4, alCambiar }) {
+  let elegidos = [];
+  let otro = null; // color libre actual
+
+  function botonMuestra(color, etiqueta, esOtro = false) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'muestra' + (esOtro ? ' otro' : '');
+    b.setAttribute('role', multiple ? 'checkbox' : 'radio');
+    b.innerHTML = `<span class="disco"></span><span class="nombre"></span>`;
+    b.querySelector('.nombre').textContent = etiqueta;
+    if (color) b.querySelector('.disco').style.background = color.hex;
+    return b;
+  }
+
+  function pintar() {
+    contenedor.innerHTML = '';
+    // las 13 de la paleta y, si ya se escogió, el color libre como una muestra más
+    for (const c of otro ? [...ESPECTRO, otro] : ESPECTRO) {
+      const b = botonMuestra(c, c.nombre);
+      marcar(b, c);
+      b.addEventListener('click', () => alternar(c));
+      contenedor.appendChild(b);
+    }
+    // «Otro color» siempre abre el selector libre
+    const entrada = document.createElement('input');
+    entrada.type = 'color';
+    entrada.tabIndex = -1;
+    entrada.value = otro ? otro.hex : '#ffffff';
+    entrada.setAttribute('aria-hidden', 'true');
+    entrada.addEventListener('change', () => {
+      const c = colorDeHex(entrada.value);
+      if (!ESPECTRO.includes(c)) {
+        if (otro) elegidos = elegidos.filter((x) => x.hex !== otro.hex);
+        otro = c;
+      }
+      alternar(c, true);
+    });
+    const b = botonMuestra(null, 'Otro color', true);
+    b.removeAttribute('role');
+    b.querySelector('.disco').textContent = '+';
+    b.addEventListener('click', () => entrada.click());
+    contenedor.appendChild(b);
+    contenedor.appendChild(entrada);
+  }
+
+  function marcar(b, c) {
+    const i = elegidos.findIndex((x) => x.hex === c.hex);
+    b.setAttribute('aria-checked', String(i >= 0));
+    if (multiple && i >= 0) {
+      const o = document.createElement('span');
+      o.className = 'orden';
+      o.textContent = String(i + 1);
+      b.appendChild(o);
+    }
+  }
+
+  function alternar(c, soloPoner = false) {
+    const ya = elegidos.some((x) => x.hex === c.hex);
+    if (!multiple) elegidos = [c];
+    else if (ya && !soloPoner) elegidos = elegidos.filter((x) => x.hex !== c.hex);
+    else if (!ya && elegidos.length < max) elegidos = [...elegidos, c];
+    pintar();
+    alCambiar?.(multiple ? elegidos.slice() : elegidos[0]);
+  }
+
+  return {
+    poner(lista) {
+      elegidos = (Array.isArray(lista) ? lista : [lista]).filter(Boolean).map((c) => colorDeHex(c.hex));
+      const libre = elegidos.find((c) => !ESPECTRO.includes(c));
+      if (libre) otro = libre;
+      pintar();
+    },
+  };
+}
+
+// ---------------------------------------------------------------- Inicio
+
+let paletaColor;
+let paletaBloques;
+
+function pintarEleccion() {
+  document.querySelectorAll('.tipo').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.tipo === eleccion.tipo)));
+  $('op-color').hidden = eleccion.tipo !== 'color';
+  $('op-bloques').hidden = eleccion.tipo !== 'bloques';
+  document.querySelectorAll('#op-minutos .chip').forEach((b) => b.setAttribute('aria-checked', String(Number(b.dataset.min) === eleccion.minutos)));
+  $('op-adaptativo').checked = eleccion.adaptativo;
+  const n = eleccion.colores.length;
+  $('op-bloques-cuenta').textContent = `· llevas ${n} de 2 a 4`;
+  $('ini-aviso').hidden = true;
+  guardarLocal('eleccion', eleccion);
+}
+
+function pintarBanda() {
+  const demo = app.demo;
+  $('etiqueta-demo').hidden = !demo;
+  const btn = $('btn-conectar');
+  if (demo) {
+    $('ini-banda').textContent = 'Modo demostración';
+    $('ini-pulso').textContent = 'Latidos simulados, sin banda.';
+    btn.hidden = true;
+  } else {
+    btn.hidden = false;
+    $('ini-banda').textContent = app.estadoBanda;
+    $('ini-pulso').textContent = app.banda && app.pulsoVivo ? `Pulso ahora: ${app.pulsoVivo} lpm` : '';
+    btn.textContent = app.banda ? 'Desconectar' : 'Conectar';
+    btn.disabled = app.estadoBanda === 'Conectando…';
+  }
+  pantallaSesion?.actualizarBanda();
+}
+
+async function cargarMiRitmo() {
+  try { app.miRitmo = await app.datos.miRitmo(app.persona); } catch { app.miRitmo = { actual: null, anterior: null }; }
+  const a = app.miRitmo.actual;
+  if (a) {
+    $('ini-ritmo').textContent = `${fmtNum(a.ritmo)} /min`;
+    $('ini-ritmo-nota').textContent = `Calibrado el ${fmtFecha(a.fecha)}.`;
+  } else {
+    $('ini-ritmo').textContent = '6 /min · aún sin calibrar';
+    $('ini-ritmo-nota').textContent = 'Haz una calibración para encontrar tu ritmo.';
+  }
+}
+
+const ritmoSesion = () => app.miRitmo.actual?.ritmo ?? 6;
+
+async function pintarInicio() {
+  $('ini-persona').textContent = app.persona;
+  pintarBanda();
+  pintarEleccion();
+  await cargarMiRitmo();
+}
+
+function mensajeErrorBanda(e) {
+  if (e?.name === 'NotFoundError') return 'No se eligió ninguna banda.';
+  if (e?.message && /^Este navegador/.test(e.message)) return e.message;
+  return 'No se pudo conectar con la banda.';
+}
+
+async function conectar() {
+  const ayuda = $('ini-banda-ayuda');
+  ayuda.hidden = true;
+  if (app.banda) {
+    const b = app.banda;
+    app.banda = null;
+    app.pulsoVivo = null;
+    app.estadoBanda = 'Sin conectar';
+    pintarBanda();
+    try { await b.desconectar(); } catch { /* ignorar */ }
+    return;
+  }
+  app.estadoBanda = 'Conectando…';
+  pintarBanda();
+  try {
+    app.banda = await conectarBanda({
+      onLatidos: (pulso, rr) => {
+        app.pulsoVivo = pulso;
+        if (app.motor && !app.motorDemo) app.motor.recibir(pulso, rr);
+        if (!$('p-inicio').hidden) $('ini-pulso').textContent = `Pulso ahora: ${pulso} lpm`;
+      },
+      onEstado: (texto) => {
+        app.estadoBanda = texto;
+        if (/^No pude reconectar/.test(texto) && app.banda) {
+          const b = app.banda;
+          app.banda = null;
+          b.desconectar().catch(() => {});
+        }
+        pintarBanda();
+      },
+    });
+  } catch (e) {
+    app.banda = null;
+    app.estadoBanda = mensajeErrorBanda(e);
+    if (e?.name !== 'NotFoundError' && !/^Este navegador/.test(e?.message || '')) {
+      ayuda.textContent = 'Revisa que la banda esté puesta con los electrodos húmedos y que el Bluetooth esté activo. '
+        + 'En Android 12 o más nuevo, Chrome necesita el permiso de «Dispositivos cercanos»; en versiones anteriores, la ubicación debe estar activada.';
+      ayuda.hidden = false;
+    }
+  }
+  pintarBanda();
+}
+
+function avisoInicio(texto) {
+  const p = $('ini-aviso');
+  p.textContent = texto;
+  p.hidden = false;
+}
+
+function empezar() {
+  if (app.motor) { location.hash = '#sesion'; return; }
+  if (!app.demo && !app.banda) {
+    avisoInicio('Primero conecta la banda. Para probar sin banda, activa el modo demostración en Ajustes.');
+    return;
+  }
+  if (eleccion.tipo === 'bloques' && (eleccion.colores.length < 2 || eleccion.colores.length > 4)) {
+    avisoInicio('Escoge de 2 a 4 colores.');
+    return;
+  }
+  let motor;
+  try {
+    motor = crearSesion({
+      tipo: eleccion.tipo,
+      minutos: eleccion.tipo === 'linea-base' ? 5 : eleccion.minutos,
+      color: eleccion.color,
+      colores: eleccion.colores,
+      ritmo: ritmoSesion(),
+      adaptativo: eleccion.tipo === 'color' && eleccion.adaptativo,
+      persona: app.persona,
+      datos: app.datos,
+    });
+  } catch (e) {
+    avisoInicio('No se pudo preparar la sesión.');
+    console.error(e);
+    return;
+  }
+  app.motor = motor;
+  app.motorDemo = app.demo;
+  app.resultado = null;
+  if (app.motorDemo) {
+    motor.iniciar();
+    app.demoActivo = iniciarDemo({
+      onLatidos: (pulso, rr) => motor.recibir(pulso, rr),
+      faseActual: () => { const g = motor.guia(); return g ? g.apertura : null; },
+    });
+  }
+  motor.fin
+    .then((r) => { app.resultado = { ok: true, ...r }; },
+      (e) => { console.error(e); app.resultado = { ok: false, error: e, sesion: motor.sesion }; })
+    .finally(() => {
+      app.demoActivo?.parar();
+      app.demoActivo = null;
+      app.motor = null;
+      pantallaSesion.detener();
+      cargarMiRitmo();
+      if (location.hash === '#sesion') location.replace('#fin');
+      else location.hash = '#fin';
+    });
+  location.hash = '#sesion';
+}
+
+function prepararInicio() {
+  const guardada = leerLocal('eleccion');
+  if (guardada && typeof guardada === 'object') {
+    if (['linea-base', 'calibracion', 'color', 'bloques'].includes(guardada.tipo)) eleccion.tipo = guardada.tipo;
+    if ([5, 10, 15].includes(guardada.minutos)) eleccion.minutos = guardada.minutos;
+    if (guardada.color?.hex) eleccion.color = colorDeHex(guardada.color.hex);
+    if (Array.isArray(guardada.colores)) eleccion.colores = guardada.colores.filter((c) => c?.hex).slice(0, 4).map((c) => colorDeHex(c.hex));
+    eleccion.adaptativo = !!guardada.adaptativo;
+  }
+  document.querySelectorAll('.tipo').forEach((b) => b.addEventListener('click', () => { eleccion.tipo = b.dataset.tipo; pintarEleccion(); }));
+  document.querySelectorAll('#op-minutos .chip').forEach((b) => {
+    b.setAttribute('role', 'radio');
+    b.addEventListener('click', () => { eleccion.minutos = Number(b.dataset.min); pintarEleccion(); });
+  });
+  $('op-adaptativo').addEventListener('change', (e) => { eleccion.adaptativo = e.target.checked; pintarEleccion(); });
+  paletaColor = crearPaleta($('paleta-color'), { alCambiar: (c) => { eleccion.color = c; pintarEleccion(); } });
+  paletaBloques = crearPaleta($('paleta-bloques'), { multiple: true, alCambiar: (l) => { eleccion.colores = l; pintarEleccion(); } });
+  paletaColor.poner(eleccion.color);
+  paletaBloques.poner(eleccion.colores);
+  $('btn-conectar').addEventListener('click', conectar);
+  $('btn-empezar').addEventListener('click', empezar);
+}
+
+// ---------------------------------------------------------------- Ajustes
+
+function mensaje(id, texto) { $(id).textContent = texto; }
+
+async function todoExportado() {
+  const todo = await app.datos.exportarJSON();
+  todo.sesiones.sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0));
+  return todo;
+}
+
+async function exportarCSV(cual) {
+  mensaje('aj-csv-msg', 'Preparando…');
+  try {
+    const todo = await todoExportado();
+    const porId = new Map(todo.sesiones.map((s) => [s.id, s]));
+    let filas, columnas, nombre;
+    if (cual === 'historial') {
+      const latidosPor = new Map();
+      for (const l of todo.latidos) {
+        if (!latidosPor.has(l.sesionId)) latidosPor.set(l.sesionId, []);
+        latidosPor.get(l.sesionId).push(l);
+      }
+      filas = todo.sesiones.map((s) => filaHistorial(s, s.resumen || resumenSesion(s, latidosPor.get(s.id) || [])));
+      columnas = columnasHistorial;
+      nombre = 'sesiones';
+    } else if (cual === 'segmentos') {
+      filas = todo.segmentos.map((g) => filaSegmento(g, porId.get(g.sesionId)));
+      columnas = columnasSegmentos;
+      nombre = 'segmentos';
+    } else {
+      filas = todo.latidos.map((l) => filaLatido(l));
+      columnas = columnasLatidos;
+      nombre = 'latidos';
+    }
+    if (!filas.length) { mensaje('aj-csv-msg', 'Aún no hay datos para exportar.'); return; }
+    descargar(`respira-${nombre}-${hoy()}.csv`, aCSV(filas, columnas), 'text/csv;charset=utf-8');
+    mensaje('aj-csv-msg', `Listo: ${filas.length} ${filas.length === 1 ? 'fila' : 'filas'}.`);
+  } catch (e) {
+    console.error(e);
+    mensaje('aj-csv-msg', 'No se pudo exportar.');
+  }
+}
+
+async function descargarCopia() {
+  try {
+    const todo = await app.datos.exportarJSON();
+    descargar(`respira-copia-${hoy()}.json`, JSON.stringify(todo), 'application/json');
+    mensaje('aj-copia-msg', `Copia descargada: ${todo.sesiones.length} ${todo.sesiones.length === 1 ? 'sesión' : 'sesiones'}.`);
+  } catch (e) {
+    console.error(e);
+    mensaje('aj-copia-msg', 'No se pudo hacer la copia.');
+  }
+}
+
+async function cargarCopia(ev) {
+  const archivo = ev.target.files?.[0];
+  ev.target.value = '';
+  if (!archivo) return;
+  mensaje('aj-copia-msg', 'Cargando…');
+  let obj;
+  try {
+    obj = JSON.parse(await archivo.text());
+  } catch {
+    mensaje('aj-copia-msg', 'No se puede leer el archivo: no es una copia de esta app.');
+    return;
+  }
+  try {
+    await app.datos.importarJSON(obj);
+    const n = Array.isArray(obj.sesiones) ? obj.sesiones.length : 0;
+    mensaje('aj-copia-msg', `Copia cargada: ${n} ${n === 1 ? 'sesión' : 'sesiones'}.`);
+    app.persona = (await app.datos.leerAjuste('persona', null)) || app.persona;
+    $('aj-persona').value = app.persona;
+    await cargarMiRitmo();
+  } catch (e) {
+    mensaje('aj-copia-msg', e?.message || 'No se pudo cargar la copia.');
+  }
+}
+
+async function guardarPersona() {
+  const nombre = $('aj-persona').value.trim().replace(/\s+/g, ' ');
+  if (!nombre) { mensaje('aj-persona-msg', 'Escribe un nombre.'); return; }
+  try {
+    await app.datos.guardarAjuste('persona', nombre);
+    app.persona = nombre;
+    mensaje('aj-persona-msg', 'Guardado.');
+    await cargarMiRitmo();
+  } catch {
+    mensaje('aj-persona-msg', 'No se pudo guardar.');
+  }
+}
+
+function pintarAjustes() {
+  $('aj-persona').value = app.persona;
+  mensaje('aj-persona-msg', '');
+  $('aj-demo').checked = app.demo;
+  $('aj-demo').disabled = app.demoDireccion;
+  $('aj-demo-nota').textContent = app.demoDireccion ? 'Activado desde la dirección (#demo).' : '';
+}
+
+function prepararAjustes() {
+  $('btn-persona').addEventListener('click', guardarPersona);
+  $('aj-persona').addEventListener('keydown', (e) => { if (e.key === 'Enter') guardarPersona(); });
+  $('btn-csv-historial').addEventListener('click', () => exportarCSV('historial'));
+  $('btn-csv-segmentos').addEventListener('click', () => exportarCSV('segmentos'));
+  $('btn-csv-latidos').addEventListener('click', () => exportarCSV('latidos'));
+  $('btn-copia').addEventListener('click', descargarCopia);
+  $('aj-cargar').addEventListener('change', cargarCopia);
+  $('aj-demo').addEventListener('change', async (e) => {
+    app.demoAjuste = e.target.checked;
+    pintarBanda();
+    try { await app.datos.guardarAjuste('demo', app.demoAjuste); } catch { /* ignorar */ }
+  });
+}
+
+// ---------------------------------------------------------------- rutas
+
+let pantallaSesion;
+let pantallaComparar;
+
+function activarDemoDireccion() {
+  app.demoDireccion = true;
+  try { sessionStorage.setItem('demo-direccion', '1'); } catch { /* ignorar */ }
+  pintarBanda();
+}
+
+async function mostrar() {
+  let ruta = location.hash.replace(/^#/, '');
+  if (ruta === 'demo') { activarDemoDireccion(); location.replace('#inicio'); return; }
+  if (!RUTAS.includes(ruta)) ruta = 'inicio';
+  if (app.motor && !app.motor.terminada && ruta !== 'sesion') {
+    app.motor.terminar(true); // salir de la sesión (atrás) la guarda como incompleta
+    return;
+  }
+  if (ruta === 'sesion' && !app.motor) { location.replace('#inicio'); return; }
+  if (ruta === 'fin' && !app.resultado) { location.replace('#inicio'); return; }
+
+  for (const r of RUTAS) $(`p-${r}`).hidden = r !== ruta;
+  const enSesion = ruta === 'sesion';
+  document.body.classList.toggle('en-sesion', enSesion);
+  $('navegacion').hidden = enSesion;
+  document.querySelectorAll('#navegacion a').forEach((a) => {
+    if (a.dataset.ruta === ruta) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+  window.scrollTo(0, 0);
+
+  if (ruta === 'inicio') await pintarInicio();
+  else if (ruta === 'sesion') pantallaSesion.mostrar();
+  else if (ruta === 'fin') await pantallaSesion.mostrarFin(app.resultado);
+  else if (ruta === 'comparar') await pantallaComparar.mostrar();
+  else if (ruta === 'ajustes') pintarAjustes();
+}
+
+// ---------------------------------------------------------------- arranque
+
+function mostrarAvisoInicial() {
+  const velo = $('aviso-inicial');
+  velo.hidden = false;
+  $('btn-aviso-ok').focus();
+  $('btn-aviso-ok').addEventListener('click', async () => {
+    velo.hidden = true;
+    try { await app.datos?.guardarAjuste('aviso-visto', true); } catch { /* ignorar */ }
+  }, { once: true });
+}
+
+async function arrancar() {
+  document.querySelectorAll('.aviso-texto').forEach((p) => { p.textContent = AVISO; });
+  if (location.hash === '#demo') activarDemoDireccion();
+  try { if (sessionStorage.getItem('demo-direccion') === '1') app.demoDireccion = true; } catch { /* ignorar */ }
+
+  try {
+    app.datos = await abrirDatos();
+    app.persona = (await app.datos.leerAjuste('persona', null)) || PERSONA_POR_DEFECTO;
+    app.demoAjuste = !!(await app.datos.leerAjuste('demo', false));
+    if (!(await app.datos.leerAjuste('aviso-visto', false))) mostrarAvisoInicial();
+  } catch (e) {
+    console.error(e);
+    document.querySelector('main').insertAdjacentHTML('afterbegin',
+      `<p class="aviso-suave">No se pudo abrir el almacenamiento del celular. ${esc(e?.message || '')}</p>`);
+    mostrarAvisoInicial();
+    return;
+  }
+
+  pantallaSesion = crearPantallaSesion(app);
+  pantallaComparar = crearPantallaComparar(app);
+  prepararInicio();
+  prepararAjustes();
+  $('btn-fin-inicio').addEventListener('click', () => { location.hash = '#inicio'; });
+  $('btn-fin-comparar').addEventListener('click', () => { location.hash = '#comparar'; });
+
+  window.addEventListener('hashchange', () => { mostrar(); });
+  window.addEventListener('beforeunload', () => {
+    if (app.motor && !app.motor.terminada) app.motor.terminar(true);
+  });
+  if (!location.hash || location.hash === '#demo' || ['#sesion', '#fin'].includes(location.hash)) {
+    location.replace('#inicio');
+  }
+  await mostrar();
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Sin modo sin conexión:', e));
+  }
+}
+
+arrancar();

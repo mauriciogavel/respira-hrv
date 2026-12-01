@@ -111,6 +111,13 @@ export async function abrirDatos() {
       await fin;
     },
 
+    async leerAjuste(clave, porDefecto = null) {
+      const reg = await pedido(bd.transaction('ajustes').objectStore('ajustes').get(clave));
+      return reg && 'valor' in reg ? reg.valor : porDefecto;
+    },
+
+    guardarAjuste: (clave, valor) => poner('ajustes', [{ clave, valor }]),
+
     async exportarJSON() {
       const [personas, sesiones, segmentos, latidos, ajustes] = await Promise.all(
         ALMACENES.map(todos),

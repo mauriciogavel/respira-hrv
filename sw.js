@@ -1,0 +1,58 @@
+// Service worker: guarda la app para que abra sin internet (primero la caché).
+// Al cambiar cualquier archivo de la app, subir la versión de CACHE.
+const CACHE = 'respira-hrv-v1';
+const ARCHIVOS = [
+  './',
+  './index.html',
+  './estilos.css',
+  './manifest.webmanifest',
+  './iconos/icono-192.png',
+  './iconos/icono-512.png',
+  './js/app.js',
+  './js/adaptativo.js',
+  './js/ble.js',
+  './js/calc.js',
+  './js/colores.js',
+  './js/comparar.js',
+  './js/datos.js',
+  './js/demo.js',
+  './js/guia.js',
+  './js/pantalla-comparar.js',
+  './js/pantalla-sesion.js',
+  './js/resumen.js',
+  './js/sesion.js',
+  './js/util.js',
+];
+
+self.addEventListener('install', (ev) => {
+  ev.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARCHIVOS)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (ev) => {
+  ev.waitUntil(
+    caches.keys()
+      .then((claves) => Promise.all(claves.filter((k) => k.startsWith('respira-hrv-') && k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (ev) => {
+  const req = ev.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  ev.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const guardada = await cache.match(req, { ignoreSearch: true });
+    if (guardada) return guardada;
+    try {
+      const resp = await fetch(req);
+      if (resp.ok && resp.type === 'basic') cache.put(req, resp.clone());
+      return resp;
+    } catch (e) {
+      if (req.mode === 'navigate') {
+        const inicio = await cache.match('./index.html');
+        if (inicio) return inicio;
+      }
+      throw e;
+    }
+  })());
+});

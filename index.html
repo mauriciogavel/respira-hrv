@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e1a1f">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Respiración guiada y coherencia del corazón, para relajarte.">
+  <title>Respira</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="iconos/icono-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="iconos/icono-192.png">
+  <link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+  <header class="barra">
+    <h1 class="marca">Respira</h1>
+    <span id="etiqueta-demo" class="etiqueta-demo" hidden>DEMO</span>
+  </header>
+
+  <main>
+    <!-- Inicio -->
+    <section id="p-inicio" class="pantalla" hidden>
+      <p class="saludo">Hola, <strong id="ini-persona">Mauro</strong></p>
+
+      <div class="tarjeta">
+        <div class="fila-tarjeta">
+          <div>
+            <div class="rotulo">Mi ritmo</div>
+            <div id="ini-ritmo" class="valor-medio">6 /min</div>
+            <div id="ini-ritmo-nota" class="nota"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tarjeta">
+        <div class="rotulo">Banda</div>
+        <div class="fila-tarjeta">
+          <div>
+            <div id="ini-banda" class="estado-banda">Sin conectar</div>
+            <div id="ini-pulso" class="nota"></div>
+          </div>
+          <button id="btn-conectar" class="boton secundario" type="button">Conectar</button>
+        </div>
+        <p id="ini-banda-ayuda" class="nota aviso-suave" hidden></p>
+      </div>
+
+      <h2 class="titulo-seccion">Elige tu sesión</h2>
+      <div class="tipos" role="radiogroup" aria-label="Tipo de sesión">
+        <button type="button" class="tipo" role="radio" data-tipo="linea-base">
+          <span class="tipo-nombre">Línea base</span><span class="tipo-nota">5 min · respira normal</span>
+        </button>
+        <button type="button" class="tipo" role="radio" data-tipo="calibracion">
+          <span class="tipo-nombre">Calibración</span><span class="tipo-nota">12 min · busca tu ritmo</span>
+        </button>
+        <button type="button" class="tipo" role="radio" data-tipo="color">
+          <span class="tipo-nombre">Un color</span><span class="tipo-nota">5, 10 o 15 min</span>
+        </button>
+        <button type="button" class="tipo" role="radio" data-tipo="bloques">
+          <span class="tipo-nombre">Bloques de color</span><span class="tipo-nota">de 2 a 4 colores</span>
+        </button>
+      </div>
+
+      <div id="op-color" class="opciones" hidden>
+        <div class="rotulo">Duración</div>
+        <div class="chips" id="op-minutos">
+          <button type="button" class="chip" data-min="5">5 min</button>
+          <button type="button" class="chip" data-min="10">10 min</button>
+          <button type="button" class="chip" data-min="15">15 min</button>
+        </div>
+        <div class="rotulo">Color</div>
+        <div class="paleta" id="paleta-color"></div>
+        <label class="interruptor">
+          <input type="checkbox" id="op-adaptativo">
+          <span class="interruptor-texto">Ritmo adaptativo<small>La app afina el ritmo poco a poco. Estas sesiones no entran en la comparación de colores.</small></span>
+        </label>
+      </div>
+
+      <div id="op-bloques" class="opciones" hidden>
+        <div class="rotulo">Colores <span id="op-bloques-cuenta" class="nota"></span></div>
+        <div class="paleta" id="paleta-bloques"></div>
+        <p class="nota">3 min por color, con 1 min gris entre uno y otro. El orden se sortea.</p>
+      </div>
+
+      <p id="ini-aviso" class="aviso-suave" hidden></p>
+      <button id="btn-empezar" class="boton principal" type="button">Empezar</button>
+    </section>
+
+    <!-- Sesión -->
+    <section id="p-sesion" class="pantalla pantalla-sesion" hidden>
+      <div class="ses-cabeza">
+        <span id="ses-etiqueta" class="ses-etiqueta"></span>
+        <span id="ses-tiempo" class="ses-tiempo">0:00</span>
+      </div>
+      <div class="ses-circulo">
+        <canvas id="lienzo-circulo" aria-hidden="true"></canvas>
+      </div>
+      <div class="ses-guia">
+        <div id="ses-fase" class="ses-fase">Preparando…</div>
+        <div id="ses-subfase" class="ses-subfase"></div>
+      </div>
+      <div class="metricas">
+        <div class="metrica"><span class="rotulo">Pulso</span><span id="m-pulso" class="valor-grande">—</span><span class="unidad">lpm</span></div>
+        <div class="metrica"><span class="rotulo">Variabilidad</span><span id="m-rmssd" class="valor-grande">—</span><span class="unidad">ms</span></div>
+        <div class="metrica metrica-ancha">
+          <span class="rotulo">Coherencia <span id="m-nivel" class="nivel"></span></span>
+          <div class="fila-coh"><span id="m-coh" class="valor-grande">—</span><span class="unidad">%</span></div>
+          <div class="barra-coh"><div id="m-coh-barra"></div></div>
+        </div>
+        <div class="metrica"><span class="rotulo">Ritmo</span><span id="m-ritmo" class="valor-grande">—</span><span class="unidad">/min</span></div>
+        <div class="metrica"><span class="rotulo" id="m-extra-rotulo">Faltan</span><span id="m-extra" class="valor-grande">—</span><span class="unidad" id="m-extra-unidad"></span></div>
+      </div>
+      <div class="tarjeta curva">
+        <div class="rotulo">Pulso del último minuto</div>
+        <canvas id="lienzo-curva" aria-hidden="true"></canvas>
+      </div>
+      <p id="ses-banda" class="nota centro"></p>
+      <button id="btn-terminar" class="boton peligro" type="button">Terminar</button>
+    </section>
+
+    <!-- Fin -->
+    <section id="p-fin" class="pantalla" hidden>
+      <div id="fin-contenido"></div>
+      <div class="botones">
+        <button id="btn-fin-comparar" class="boton secundario" type="button">Comparar colores</button>
+        <button id="btn-fin-inicio" class="boton principal" type="button">Volver al inicio</button>
+      </div>
+    </section>
+
+    <!-- Comparar -->
+    <section id="p-comparar" class="pantalla" hidden>
+      <h2 class="titulo-seccion">Comparar colores</h2>
+      <div class="chips" id="cmp-fuente" role="radiogroup" aria-label="Qué sesiones">
+        <button type="button" class="chip" data-fuente="entre">Entre sesiones</button>
+        <button type="button" class="chip" data-fuente="dentro">Dentro de sesiones</button>
+        <button type="button" class="chip" data-fuente="ambas">Ambas</button>
+      </div>
+      <label class="interruptor">
+        <input type="checkbox" id="cmp-adaptativas">
+        <span class="interruptor-texto">Incluir sesiones con ritmo adaptativo</span>
+      </label>
+      <div id="cmp-lista"></div>
+      <p class="nota">Unos colores se ven más brillantes que otros; eso también puede influir.</p>
+    </section>
+
+    <!-- Ajustes -->
+    <section id="p-ajustes" class="pantalla" hidden>
+      <h2 class="titulo-seccion">Ajustes</h2>
+
+      <div class="tarjeta">
+        <label class="rotulo" for="aj-persona">Nombre</label>
+        <div class="fila-tarjeta">
+          <input id="aj-persona" class="campo" type="text" autocomplete="off" maxlength="40">
+          <button id="btn-persona" class="boton secundario" type="button">Guardar</button>
+        </div>
+        <p id="aj-persona-msg" class="nota"></p>
+      </div>
+
+      <div class="tarjeta">
+        <div class="rotulo">Exportar (CSV)</div>
+        <div class="botones">
+          <button id="btn-csv-historial" class="boton secundario" type="button">Sesiones</button>
+          <button id="btn-csv-segmentos" class="boton secundario" type="button">Segmentos</button>
+          <button id="btn-csv-latidos" class="boton secundario" type="button">Latidos</button>
+        </div>
+        <p id="aj-csv-msg" class="nota"></p>
+      </div>
+
+      <div class="tarjeta">
+        <div class="rotulo">Copia de seguridad</div>
+        <div class="botones">
+          <button id="btn-copia" class="boton secundario" type="button">Descargar copia</button>
+          <label class="boton secundario boton-archivo">Cargar copia
+            <input id="aj-cargar" type="file" accept="application/json,.json">
+          </label>
+        </div>
+        <p id="aj-copia-msg" class="nota"></p>
+      </div>
+
+      <div class="tarjeta">
+        <label class="interruptor">
+          <input type="checkbox" id="aj-demo">
+          <span class="interruptor-texto">Modo demostración<small>Latidos simulados, para probar sin la banda.</small></span>
+        </label>
+        <p id="aj-demo-nota" class="nota"></p>
+      </div>
+
+      <div class="tarjeta">
+        <div class="rotulo">Aviso</div>
+        <p class="aviso-texto"></p>
+      </div>
+    </section>
+  </main>
+
+  <nav id="navegacion" class="navegacion" aria-label="Secciones">
+    <a href="#inicio" data-ruta="inicio">Inicio</a>
+    <a href="#comparar" data-ruta="comparar">Comparar</a>
+    <a href="#ajustes" data-ruta="ajustes">Ajustes</a>
+  </nav>
+
+  <div id="aviso-inicial" class="velo" hidden>
+    <div class="dialogo" role="dialog" aria-modal="true" aria-labelledby="aviso-titulo">
+      <h2 id="aviso-titulo">Antes de empezar</h2>
+      <p class="aviso-texto"></p>
+      <button id="btn-aviso-ok" class="boton principal" type="button">Entendido</button>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
