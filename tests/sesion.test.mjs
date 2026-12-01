@@ -939,3 +939,295 @@ test('filasLatidosSesion: ciclo vacío sin guía, en [0,1) con guía', () => {
   assert.equal(viejo[0].llegada_s, '');
   assert.equal(viejo[0].ciclo, '');
 });
+
+// --- interocepción y recuperación (tarea 6) -------------------------------------
+
+import { mock } from 'node:test';
+import { alinearLatidos } from '../js/alinear.js';
+import { puntuarTanda } from '../js/interocepcion.js';
+import { iniciarDemo } from '../js/demo.js';
+import { filaHistorial } from '../js/resumen.js';
+import { NOMBRES_TIPO } from '../js/util.js';
+
+const BLANCO = ESPECTRO[0];
+const RR_FIJO = 857;
+const sinInfinito = (plan) => plan.every((g) => (g.inicio_s === null || Number.isFinite(g.inicio_s))
+  && (g.fin_s === null || Number.isFinite(g.fin_s)));
+
+/** Late con R-R fijo hasta que se cumpla `listo` (o termine la sesión). */
+function latirHasta(ctx, listo, rr = RR_FIJO, max = 5000) {
+  for (let i = 0; i < max && !ctx.s.terminada && !listo(); i++) latir(ctx, rr);
+}
+
+/** Pasa el reloj sin latidos (banda sin señal), con tic cada segundo. */
+function silencio(ctx, segundos) {
+  for (let i = 0; i < segundos; i++) { ctx.r.pasar(1); ctx.s.tic(); }
+}
+
+const clase = (ctx) => ctx.s.estado().segmento.clase;
+
+test('planSesion interocepción: prep 10 s, tanda y pregunta abierta por cada duración sorteada', () => {
+  const plan = planSesion('interocepcion', {}, rngFijo);
+  assert.deepEqual(plan.map((g) => g.clase), ['prep', 'tanda', 'pregunta', 'prep', 'tanda', 'pregunta', 'prep', 'tanda', 'pregunta']);
+  assert.deepEqual(plan.filter((g) => g.clase === 'tanda').map((g) => g.dur_s).sort((a, b) => a - b), [25, 35, 45]);
+  assert.ok(plan.every((g) => g.medir === false && g.ritmo === null));
+  assert.ok(plan.every((g) => g.color.hex === '#000000' && g.color.nombre === 'Oscuro'));
+  assert.equal(plan[0].fin_s, 10);
+  assert.equal(plan[1].fin_s, 10 + plan[1].dur_s);
+  assert.equal(plan[2].abierto, true);
+  assert.equal(plan[2].fin_s, Infinity);
+  assert.equal(planSesion('interocepcion', { color: AZUL }, rngFijo)[0].color, AZUL);
+});
+
+test('planSesion recuperación: calma, reto y recuperación; inmersión con entrar y agua abiertos', () => {
+  const c = planSesion('recuperacion', { reto: 'calculo' });
+  assert.deepEqual(c.map((g) => [g.clase, g.inicio_s, g.fin_s, g.medir]),
+    [['calma', 0, 180, true], ['reto', 180, 240, false], ['recuperacion', 240, 480, true]]);
+  assert.ok(c.every((g) => g.ritmo === null && g.color === BLANCO));
+  assert.equal(c[1].reto, 'calculo');
+  const f = planSesion('recuperacion', { reto: 'frio', guiada: true, ritmo: 5.5, color: AZUL });
+  assert.deepEqual([f[2].ritmo, f[2].color, f[0].ritmo, f[0].color], [5.5, AZUL, null, BLANCO]);
+  assert.equal(f[2].fin_s, 480);
+  const i = planSesion('recuperacion', { reto: 'inmersion' });
+  assert.deepEqual(i.map((g) => g.clase), ['calma', 'entrar', 'agua', 'recuperacion']);
+  assert.deepEqual(i.map((g) => !!g.abierto), [false, true, true, false]);
+  assert.deepEqual(i.map((g) => g.medir), [true, false, false, true]);
+  assert.equal(i[1].fin_s, Infinity);
+  assert.equal(i[3].dur_s, 360);
+  assert.equal(NOMBRES_TIPO.interocepcion, 'Interocepción');
+  assert.equal(NOMBRES_TIPO.recuperacion, 'Recuperación');
+});
+
+test('interocepción: tres tandas respondidas, termina sola y da la precisión esperada', async () => {
+  const ctx = nueva({ config: { tipo: 'interocepcion', color: null } });
+  assert.equal(ctx.s.sesion.color, null);
+  assert.equal(ctx.s.sesion.minutosPlan, 135 / 60);
+  assert.equal(ctx.s.duracion, Infinity);
+  const reales = [];
+  for (let k = 0; k < 3; k++) {
+    latirHasta(ctx, () => clase(ctx) === 'pregunta');
+    assert.equal(ctx.s.estado().restante, null);
+    latirHasta(ctx, () => ctx.s.tiempo() - ctx.s.estado().segmento.inicio_s > 3); // tarda en contestar
+    const tan = ctx.s.sesion.tandas.at(-1);
+    assert.equal(tan.valida, true);
+    const real = puntuarTanda(alinearLatidos(ctx.s.latidos), tan.inicio, tan.fin, 0).real;
+    reales.push(real);
+    assert.equal(ctx.s.responderTanda({ contado: real - 2, confianza: 7 }), true);
+  }
+  assert.equal(Number.isFinite(ctx.s.duracion), true);
+  latirHasta(ctx, () => false, RR_FIJO, 10);
+  assert.equal(ctx.s.terminada, true);
+  const r = await ctx.s.fin;
+  assert.equal(r.sesion.parcial, false);
+  assert.deepEqual(r.sesion.tandas.map((t) => t.dur).sort((a, b) => a - b), [25, 35, 45]);
+  r.sesion.tandas.forEach((t, i) => {
+    assert.equal(t.confianza, 7);
+    assert.ok(Math.abs(t.real - reales[i]) <= 1, `${t.real} vs ${reales[i]}`);
+    assert.equal(t.contado, reales[i] - 2);
+    assert.ok(Math.abs(t.real - t.dur * 1000 / RR_FIJO) <= 1);
+  });
+  const esperado = 100 * reales.reduce((a, x) => a + (1 - 2 / x), 0) / 3;
+  assert.ok(Math.abs(r.sesion.resumen.interocepcion.precision - esperado) < 1, `${r.sesion.resumen.interocepcion.precision} vs ${esperado}`);
+  assert.equal(r.sesion.resumen.interocepcion.confianza, 7);
+  assert.ok(sinInfinito(r.sesion.plan));
+  assert.equal(filaHistorial(r.sesion, r.sesion.resumen).interocepcion_pct, Math.round(r.sesion.resumen.interocepcion.precision));
+});
+
+test('interocepción: responderTanda fuera de una pregunta no hace nada', () => {
+  const ctx = nueva({ config: { tipo: 'interocepcion' } });
+  latirHasta(ctx, () => clase(ctx) === 'tanda');
+  assert.equal(ctx.s.responderTanda({ contado: 10, confianza: 5 }), false);
+  assert.equal(clase(ctx), 'tanda');
+  assert.equal(ctx.s.sesion.tandas.length, 0);
+});
+
+test('interocepción: tanda con hueco de 4 s → aviso y se repite una tanda de la misma duración', async () => {
+  const ctx = nueva({ config: { tipo: 'interocepcion' } });
+  latirHasta(ctx, () => clase(ctx) === 'tanda');
+  const primera = ctx.s.estado().segmento;
+  latirHasta(ctx, () => ctx.s.tiempo() - primera.inicio_s > 10);
+  ctx.r.pasar(4);                         // la banda pierde la señal
+  latirHasta(ctx, () => clase(ctx) !== 'tanda');
+  assert.equal(clase(ctx), 'aviso');
+  assert.equal(ctx.s.estado().segmento.etiqueta, 'Se perdió la señal; repetimos esta tanda');
+  assert.equal(ctx.s.estado().segmento.fin_s - ctx.s.estado().segmento.inicio_s, 5);
+  assert.equal(ctx.s.sesion.tandas.at(-1).valida, false);
+  latirHasta(ctx, () => clase(ctx) !== 'aviso');
+  assert.equal(clase(ctx), 'prep');
+  latirHasta(ctx, () => clase(ctx) !== 'prep');
+  assert.equal(clase(ctx), 'tanda');
+  assert.equal(ctx.s.estado().segmento.dur_s, primera.dur_s);
+  // el resto, sin huecos
+  while (!ctx.s.terminada) {
+    latirHasta(ctx, () => clase(ctx) === 'pregunta');
+    if (ctx.s.terminada) break;
+    ctx.s.responderTanda({ contado: 20, confianza: '4' });
+    latir(ctx, RR_FIJO);
+  }
+  const r = await ctx.s.fin;
+  assert.equal(r.sesion.tandas.length, 4);
+  assert.deepEqual(r.sesion.tandas.map((t) => t.valida), [false, true, true, true]);
+  assert.equal(r.sesion.tandas[0].dur, r.sesion.tandas[1].dur);
+  assert.equal(r.sesion.tandas[0].contado, null);
+  assert.equal(r.sesion.resumen.interocepcion.n, 3);
+  assert.equal(r.sesion.tandas[1].confianza, 4);
+  assert.equal(r.sesion.parcial, false);
+});
+
+test('interocepción: como mucho 2 repeticiones por sesión', async () => {
+  const ctx = nueva({ config: { tipo: 'interocepcion' } });
+  const conHueco = new Set();
+  while (!ctx.s.terminada) {
+    const g = ctx.s.estado().segmento;
+    if (g.clase === 'tanda' && !conHueco.has(g) && ctx.s.tiempo() - g.inicio_s > 10) { conHueco.add(g); ctx.r.pasar(4); }
+    if (g.clase === 'pregunta') ctx.s.responderTanda({ contado: 30, confianza: 5 });
+    latir(ctx, RR_FIJO);
+  }
+  const r = await ctx.s.fin;
+  assert.equal(ctx.s.plan.filter((g) => g.clase === 'aviso').length, 2);
+  assert.equal(r.sesion.tandas.length, 5);
+  assert.ok(r.sesion.tandas.every((t) => t.valida === false));
+  assert.equal(r.sesion.resumen.interocepcion.precision, null);
+});
+
+/** Corre una sesión entera con el modo demo y relojes simulados. */
+async function correrConDemo(config) {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+  const datos = datosFalsos();
+  let demo = null;
+  try {
+    const s = crearSesion({ persona: 'Mauro', datos, rng: rngFijo, ...config });
+    s.iniciar();
+    let semilla = 777;
+    const rng = () => { semilla = (semilla * 1664525 + 1013904223) % 4294967296; return (semilla + 1) / 4294967297; };
+    demo = iniciarDemo({
+      onLatidos: (pulso, rr) => s.recibir(pulso, rr),
+      faseActual: () => { const g = s.guia(); return g ? g.apertura : null; },
+      estadoActual: () => s.estado(),
+      rng,
+    });
+    // pasos finos: cada setTimeout encadenado se dispara hasta un paso tarde y el reloj de latidos se atrasaría
+    for (let i = 0; i < 40000 && !s.terminada; i++) { mock.timers.tick(20); s.tic(); }
+    const r = await s.fin;
+    return { s, r, datos };
+  } finally {
+    demo?.parar();
+    mock.timers.reset();
+  }
+}
+
+test('recuperación cálculo con la demo: reactividad > 5 y la sesión dura 480 s', async () => {
+  const { s, r } = await correrConDemo({ tipo: 'recuperacion', reto: 'calculo' });
+  assert.equal(s.duracion, 480);
+  assert.equal(r.sesion.duracion_s, 480);
+  assert.equal(r.sesion.parcial, false);
+  assert.ok(r.sesion.cobertura >= 0.95, `cobertura ${r.sesion.cobertura}`);
+  assert.equal(r.sesion.reto, 'calculo');
+  assert.equal(r.sesion.guiada, false);
+  assert.equal(r.sesion.colorRecuperacion, null);
+  assert.equal(r.sesion.minutosPlan, 8);
+  const rec = r.sesion.resumen.recuperacion;
+  assert.ok(rec.reactividad > 5, `reactividad ${rec.reactividad}`);
+  assert.ok(Number.isFinite(rec.base));
+  assert.equal(r.segmentos.length, 2); // calma y recuperación
+  const f = filaHistorial(r.sesion, r.sesion.resumen);
+  assert.equal(f.reto, 'calculo');
+  assert.equal(f.reactividad_lpm, Number(rec.reactividad.toFixed(1)));
+  assert.equal(f.interocepcion_pct, '');
+});
+
+test('recuperación guiada: guía y color solo en la recuperación', async () => {
+  const ctx = nueva({ config: { tipo: 'recuperacion', reto: 'frio', guiada: true, ritmo: 5.5, color: AZUL } });
+  assert.equal(ctx.s.sesion.colorRecuperacion, AZUL);
+  assert.equal(ctx.s.sesion.guiada, true);
+  latirHasta(ctx, () => ctx.s.tiempo() > 10);
+  assert.equal(ctx.s.guia(), null);
+  latirHasta(ctx, () => clase(ctx) === 'recuperacion');
+  latir(ctx, RR_FIJO);
+  assert.equal(ctx.s.guia().ritmo, 5.5);
+  assert.equal(ctx.s.latidos.at(-1).color, AZUL.hex);
+});
+
+test('Review Focus 2: inmersión con terminar() en medio del agua queda parcial, finita y sin Infinity', async () => {
+  const ctx = nueva({ config: { tipo: 'recuperacion', reto: 'inmersion' } });
+  assert.equal(ctx.s.sesion.minutosPlan, 9);
+  assert.equal(ctx.s.cerrarAbierto(), false); // en la calma no hay nada abierto
+  latirHasta(ctx, () => clase(ctx) === 'entrar');
+  assert.equal(ctx.s.duracion, Infinity);
+  assert.equal(ctx.s.estado().restante, null);
+  latirHasta(ctx, () => ctx.s.tiempo() > 200);
+  assert.equal(ctx.s.cerrarAbierto(), true);  // «Entré»
+  assert.equal(clase(ctx), 'agua');
+  latirHasta(ctx, () => ctx.s.tiempo() > 260);
+  await ctx.s.guardando();
+  const foto = ctx.datos.d.guardadasSesion.at(-1);
+  assert.equal(foto.enCurso, true);
+  assert.ok(sinInfinito(foto.plan));
+  assert.ok(foto.plan.some((g) => g.fin_s === null));
+  const r = await ctx.s.terminar();
+  assert.equal(r.guardada, true);
+  assert.equal(r.sesion.parcial, true);
+  assert.ok(Number.isFinite(r.sesion.duracion_s) && r.sesion.duracion_s > 260 && r.sesion.duracion_s < 262);
+  const guardada = ctx.datos.d.sesiones.get(r.sesion.id);
+  assert.equal(guardada.parcial, true);
+  assert.ok(sinInfinito(guardada.plan));
+  assert.ok(!JSON.stringify(guardada).includes('Infinity'));
+  const agua = guardada.plan.find((g) => g.clase === 'agua');
+  assert.ok(Math.abs(agua.fin_s - r.sesion.duracion_s) < 0.1);
+  assert.ok(r.sesion.resumen.recuperacion);
+});
+
+test('inmersión abandonada en el agua: reconciliarSesion da un fin finito y no se rompe', () => {
+  const ctx = nueva({ config: { tipo: 'recuperacion', reto: 'inmersion' } });
+  latirHasta(ctx, () => clase(ctx) === 'entrar');
+  latirHasta(ctx, () => ctx.s.tiempo() > 190);
+  ctx.s.cerrarAbierto();
+  latirHasta(ctx, () => ctx.s.tiempo() > 230);
+  const foto = structuredClone({ ...ctx.s.sesion, enCurso: true, parcial: true });
+  assert.ok(sinInfinito(foto.plan));
+  const plan = reconstruirPlan(foto);
+  assert.deepEqual(plan, ctx.s.plan);
+  const r = reconciliarSesion(foto, ctx.s.latidos.map((l) => ({ ...l })), []);
+  assert.ok(Number.isFinite(r.sesion.duracion_s) && r.sesion.duracion_s > 0);
+  assert.equal(r.sesion.parcial, true);
+  assert.equal(r.segmentos.length, 1); // la calma
+  assert.ok(r.sesion.resumen.recuperacion);
+});
+
+test('Review Focus 3: sin latidos en entrar ni agua no faltan datos; sin datos en la recuperación sí', async () => {
+  for (const conRecuperacion of [true, false]) {
+    const ctx = nueva({ config: { tipo: 'recuperacion', reto: 'inmersion' } });
+    latirHasta(ctx, () => clase(ctx) === 'entrar');
+    silencio(ctx, 30);
+    assert.equal(ctx.s.cerrarAbierto(), true);
+    silencio(ctx, 300);
+    assert.equal(ctx.s.cerrarAbierto(), true);
+    assert.equal(clase(ctx), 'recuperacion');
+    assert.ok(Number.isFinite(ctx.s.duracion));
+    if (conRecuperacion) latirHasta(ctx, () => false);
+    else while (!ctx.s.terminada) silencio(ctx, 1);
+    const r = await ctx.s.fin;
+    if (conRecuperacion) {
+      assert.notEqual(r.sesion.faltaronDatos, true);
+      assert.equal(r.sesion.parcial, false);
+      assert.ok(r.sesion.cobertura >= 0.9, `cobertura ${r.sesion.cobertura}`);
+    } else {
+      assert.equal(r.sesion.parcial, true);
+      assert.equal(r.sesion.faltaronDatos, true);
+    }
+  }
+});
+
+test('tipos viejos: duración finita y restante numérico', () => {
+  const casos = [{ tipo: 'linea-base', minutos: 5 }, { tipo: 'calibracion' },
+    { tipo: 'color', minutos: 5, color: ROJO, ritmo: 6 }, { tipo: 'bloques', colores: [ROJO, AZUL], ritmo: 6 }];
+  for (const config of casos) {
+    const ctx = nueva({ config });
+    assert.ok(Number.isFinite(ctx.s.duracion), config.tipo);
+    latir(ctx, 900); latir(ctx, 900);
+    assert.ok(Number.isFinite(ctx.s.estado().restante), config.tipo);
+    assert.equal(ctx.s.estado().duracion, ctx.s.duracion);
+    assert.equal(ctx.s.sesion.plan, undefined);
+    assert.equal(ctx.s.sesion.tandas, undefined);
+  }
+});

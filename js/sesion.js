@@ -6,6 +6,10 @@ import { crearAdaptativo } from './adaptativo.js';
 import { resumenSesion } from './resumen.js';
 import { alinearLatidos } from './alinear.js';
 import { lineaBaseDe, ajusteResonancia, cicloEn } from './medidas.js';
+import {
+  conPlanVivo, segundosFijos, planGuardable, planDeGuardada, cerrarSegmento, repetirTanda, tandaConSenal,
+  coberturaDe, medidasRetos, confianzaDe, REPETICIONES_MAX,
+} from './sesion-retos.js';
 
 const SALTO_RELOJ_S = 3;      // atraso del reloj de latidos que se corrige con la hora real
 const RR_MAX_RELOJ = 3000;    // R-R mayores no suman al reloj (como respiracion.py)
@@ -26,18 +30,25 @@ const tresDecimales = (x) => Math.round(x * 1000) / 1000;
 /**
  * Crea una sesión.
  * opts: {tipo, minutos, color, colores, ritmo, adaptativo, persona, datos, ahora, rng, id, fabricaAdaptativo,
- * versionPlan}. `ahora()` devuelve milisegundos (reloj de pared). `datos` es el objeto de abrirDatos().
+ * versionPlan, reto, guiada}. `ahora()` devuelve milisegundos (reloj de pared). `datos` es el objeto de abrirDatos().
  * `versionPlan` (por defecto 2) solo cambia el plan de bloques; la 1 es el plan anterior.
+ * Interocepción: `color` es el fondo (null = oscuro). Recuperación: `reto` ('calculo' | 'frio' | 'inmersion'),
+ * y si `guiada`, la recuperación lleva `ritmo` y `color`. Estos dos tipos tienen segmentos abiertos: la
+ * duración es Infinity hasta cerrarlos (cerrarAbierto, responderTanda).
  */
 export function crearSesion({
   tipo, minutos = 5, color = null, colores = null, ritmo = 6, adaptativo = false, persona = '',
   datos, ahora = () => Date.now(), rng = Math.random, id, fabricaAdaptativo = crearAdaptativo,
-  versionPlan = VERSION_PLAN,
+  versionPlan = VERSION_PLAN, reto = null, guiada = false,
 }) {
+  const vivo = conPlanVivo(tipo);
   const opcionesPlan = tipo === 'color' ? { minutos, color, ritmo }
-    : tipo === 'bloques' ? { colores, ritmo, version: versionPlan } : { minutos };
+    : tipo === 'bloques' ? { colores, ritmo, version: versionPlan }
+      : tipo === 'interocepcion' ? { color }
+        : tipo === 'recuperacion' ? { reto, guiada, ritmo, ...(color ? { color } : {}) } : { minutos };
   const plan = planSesion(tipo, opcionesPlan, rng);
-  const duracion = plan[plan.length - 1].fin_s;
+  // en interocepción y recuperación el plan cambia (abiertos que se cierran, tandas repetidas)
+  const duracion = () => plan[plan.length - 1].fin_s;
   const conRitmoSesion = tipo === 'color' || tipo === 'bloques';
   const esAdaptativa = tipo === 'color' && !!adaptativo;
   const creada = ahora();
@@ -47,11 +58,11 @@ export function crearSesion({
     persona,
     fecha: new Date(creada).toISOString(),
     tipo,
-    color: tipo === 'color' ? color : null,
+    color: tipo === 'color' || tipo === 'interocepcion' ? (color ?? null) : null,
     colores: tipo === 'bloques' ? plan.filter((s) => s.medir).map((s) => s.color) : null,
-    ritmo: conRitmoSesion ? ritmo : null,
+    ritmo: conRitmoSesion || (tipo === 'recuperacion' && guiada) ? ritmo : null,
     adaptativo: esAdaptativa,
-    minutosPlan: duracion / 60,
+    minutosPlan: (vivo ? segundosFijos(plan) : duracion()) / 60,
     minutos: 0,
     parcial: false,
     coherenciasPorSegundo: [],
@@ -64,6 +75,11 @@ export function crearSesion({
     marcas: [],           // {t, tipo: 'distraccion'}
     coherenciaSerie: [],  // {s, pct}, en paralelo a coherenciasPorSegundo
   };
+  if (tipo === 'recuperacion') {
+    Object.assign(sesion, { reto, guiada: !!guiada, colorRecuperacion: guiada ? plan[plan.length - 1].color : null });
+  }
+  if (tipo === 'interocepcion') sesion.tandas = []; // {dur, inicio, fin, valida, contado, confianza, real, precision}
+  if (vivo) sesion.plan = planGuardable(plan);       // plan con tiempos reales; null = abierto
 
   const filtro = crearFiltro();
   const adapt = esAdaptativa ? fabricaAdaptativo(ritmo) : null;
@@ -88,6 +104,10 @@ export function crearSesion({
   let altaIndice = -1;
   let altaRacha = null;     // {desde, ultimo}: segundos seguidos con coherencia ≥ 70
   let coherenciaAlta = null;
+
+  // interocepción: tandas ya revisadas (segmento → su registro en sesion.tandas) y repeticiones
+  const tandasRevisadas = new Map();
+  let repeticiones = 0;
 
   let terminada = false;
   let promesaFin = null;
@@ -188,9 +208,12 @@ export function crearSesion({
 
   /** Foto de la sesión en curso: si la app se cierra, queda con lo que lleva. */
   function instantanea() {
-    const t = Math.min(tiempo(), duracion);
+    const t = Math.min(tiempo(), duracion());
+    const extra = vivo ? { plan: planGuardable(plan) } : {};
+    if (sesion.tandas) extra.tandas = sesion.tandas.map((x) => ({ ...x }));
     return {
       ...sesion,
+      ...extra,
       coherenciasPorSegundo: sesion.coherenciasPorSegundo.slice(),
       huecos: sesion.huecos.slice(),
       cambiosRitmo: sesion.cambiosRitmo.slice(),
@@ -202,6 +225,59 @@ export function crearSesion({
       parcial: true,
       enCurso: true,
     };
+  }
+
+  /** El plan cambió: la copia que se guarda también. */
+  function planCambiado() {
+    sesion.plan = planGuardable(plan);
+  }
+
+  /**
+   * Interocepción: al pasar el fin de cada tanda se mira si tuvo señal. Si no, y van menos de 2
+   * repeticiones, la pregunta se cambia por un aviso y la misma tanda otra vez.
+   */
+  function revisarTandas(pared) {
+    if (tipo !== 'interocepcion') return;
+    for (let i = 0; i < plan.length; i++) {
+      const g = plan[i];
+      if (g.clase !== 'tanda' || tandasRevisadas.has(g) || !(g.fin_s <= pared)) continue;
+      const valida = tandaConSenal(latidos, g.inicio_s, g.fin_s);
+      const registro = { dur: g.dur_s, inicio: g.inicio_s, fin: g.fin_s, valida, contado: null, confianza: null,
+        real: null, precision: null };
+      sesion.tandas.push(registro);
+      tandasRevisadas.set(g, registro);
+      if (!valida && repeticiones < REPETICIONES_MAX && repetirTanda(plan, i)) {
+        repeticiones++;
+        planCambiado();
+      }
+    }
+  }
+
+  /** Cierra el segmento abierto en curso en este momento (botones «Entré», «Salí»). */
+  function cerrarAbierto() {
+    if (terminada || t0 === null) return false;
+    const t = tiempo();
+    revisarTandas(t);
+    const i = indiceEn(t);
+    if (!plan[i].abierto) return false;
+    cerrarSegmento(plan, i, t);
+    planCambiado();
+    tic();
+    return true;
+  }
+
+  /** Interocepción: respuesta de la tanda recién hecha; cierra la pregunta. */
+  function responderTanda({ contado = null, confianza = null } = {}) {
+    if (terminada || t0 === null || tipo !== 'interocepcion') return false;
+    const t = tiempo();
+    revisarTandas(t);
+    const i = indiceEn(t);
+    const g = plan[i];
+    const registro = tandasRevisadas.get(plan[i - 1]);
+    if (g.clase !== 'pregunta' || !g.abierto || !registro) return false;
+    registro.contado = contado;
+    registro.confianza = confianzaDe(confianza);
+    return cerrarAbierto();
   }
 
   /** Guarda los latidos nuevos y vuelve a escribir la sesión en curso. */
@@ -290,21 +366,21 @@ export function crearSesion({
   function tic() {
     if (terminada || t0 === null) return;
     const pared = tiempo();
-    avanzar(Math.min(pared, duracion));
+    revisarTandas(pared);
+    avanzar(Math.min(pared, duracion()));
     const s = Math.floor(pared);
     if (s >= sigSegundo) {
       sigSegundo = s + 1;
       if (ritmoGuia !== null) sesion.guia.push({ t: tGuia, ciclos: fase, ritmo: ritmoGuia });
       porSegundo(s, pared);
     }
-    if (pared >= duracion) terminar(false);
+    if (pared >= duracion()) terminar(false);
   }
 
   async function cerrar(parcial, tFin) {
     // hueco final: la página pudo congelarse y volver cuando ya había pasado la hora de fin
     if (tFin - reloj > SALTO_RELOJ_S && latidos.length) sesion.huecos.push({ desde: reloj, hasta: tFin });
-    const tiempoAceptado = aceptados.reduce((acc, l) => acc + l.rr, 0) / 1000;
-    sesion.cobertura = tFin > 0 ? Math.round(Math.min(1, tiempoAceptado / tFin) * 100) / 100 : 0;
+    sesion.cobertura = coberturaDe(aceptados, tFin, plan);
     if (!parcial && latidos.length && sesion.cobertura < COBERTURA_MIN) {
       parcial = true;
       sesion.faltaronDatos = true;
@@ -337,6 +413,7 @@ export function crearSesion({
     }
 
     sesion.resumen = resumenSesion(sesion, latidos, segmentos, { rmssdBase });
+    if (vivo) agregarMedidasRetos(sesion, plan, latidos, tFin);
     await datos.guardarSesion(sesion);
     return { guardada: true, sesion, segmentos, calibracion };
   }
@@ -344,8 +421,16 @@ export function crearSesion({
   /** Termina la sesión. Con el botón Terminar es parcial. Devuelve siempre la misma promesa. */
   function terminar(parcial = true) {
     if (promesaFin) return promesaFin;
+    const pared = tiempo();
+    if (vivo && t0 !== null) {
+      // un abierto en curso se cierra ahora: la sesión queda con una duración finita
+      revisarTandas(pared);
+      const i = indiceEn(pared);
+      if (plan[i].abierto) cerrarSegmento(plan, i, pared);
+      planCambiado();
+    }
     terminada = true;
-    const tFin = Math.min(tiempo(), duracion);
+    const tFin = Math.min(pared, duracion());
     promesaFin = cerrar(parcial, tFin);
     promesaFin.then(resolverFin, rechazarFin);
     return promesaFin;
@@ -358,7 +443,8 @@ export function crearSesion({
   }
 
   function estado() {
-    const t = Math.min(tiempo(), duracion);
+    const dur = duracion();
+    const t = Math.min(tiempo(), dur);
     const indice = indiceEn(t);
     const segmento = plan[indice];
     let bloque = null;
@@ -372,8 +458,8 @@ export function crearSesion({
       iniciada: t0 !== null,
       terminada,
       t,
-      duracion,
-      restante: duracion - t,
+      duracion: dur,
+      restante: Number.isFinite(dur) ? dur - t : null, // null mientras quede un segmento abierto
       indice,
       segmento,
       enPausa: tipo === 'bloques' && !segmento.medir,
@@ -403,7 +489,7 @@ export function crearSesion({
   return {
     sesion,
     plan,
-    duracion,
+    get duracion() { return duracion(); },
     latidos,
     fin,
     iniciar,
@@ -415,6 +501,8 @@ export function crearSesion({
     curva,
     terminar,
     marcarDistraccion,
+    cerrarAbierto,
+    responderTanda,
     guardando: () => cola,
     guardarAhora,
     get terminada() { return terminada; },
@@ -422,6 +510,18 @@ export function crearSesion({
 }
 
 // --- medidas al cerrar ---------------------------------------------------------------
+
+/** Interocepción y recuperación: tandas puntuadas y medidas propias en el resumen. Nunca lanza. */
+function agregarMedidasRetos(sesion, plan, latidos, tFin) {
+  try {
+    const m = medidasRetos(sesion, plan, [...latidos].sort((a, b) => a.t - b.t), tFin);
+    if (m.tandas) sesion.tandas = m.tandas;
+    if (m.recuperacion) sesion.resumen.recuperacion = m.recuperacion;
+    if (m.interocepcion) sesion.resumen.interocepcion = m.interocepcion;
+  } catch (e) {
+    console.error('No se pudieron calcular las medidas del reto', e);
+  }
+}
 
 /** RMSSD de la línea base de las 12 h anteriores, o null (sin listarSesiones o si falla). */
 async function rmssdLineaBase(datos, persona, sesion) {
@@ -487,6 +587,7 @@ export function decidirCalibracion(resultados, parcial) {
 
 /** Vuelve a armar el plan de una sesión guardada (los bloques ya traen el orden sorteado). */
 export function reconstruirPlan(s) {
+  if (conPlanVivo(s.tipo)) return planDeGuardada(s); // el plan final guardado (null = abierto)
   if (s.tipo === 'bloques') {
     const sinCambiarOrden = () => 0.999999; // el sorteo de planSesion deja la lista igual
     return planSesion('bloques', { colores: s.colores, ritmo: s.ritmo, version: s.versionPlan ?? 1 }, sinCambiarOrden);
@@ -503,15 +604,14 @@ export function reconciliarSesion(s, latidos = [], segmentosExistentes = []) {
   const lat = [...latidos].sort((a, b) => a.t - b.t);
   const tFin = lat.length ? lat[lat.length - 1].t : 0;
   const ya = new Set(segmentosExistentes.map((g) => g.inicio_s));
-  const segmentos = medirSegmentos(reconstruirPlan(s), lat, tFin, s)
+  const plan = reconstruirPlan(s);
+  const segmentos = medirSegmentos(plan, lat, tFin, s)
     .filter((g) => !ya.has(g.inicio_s));
   const todos = [...segmentosExistentes, ...segmentos];
   const sesion = {
     ...s, parcial: true, recuperada: true,
     minutos: Math.round(tFin / 6) / 10, duracion_s: Math.round(tFin * 10) / 10,
-    cobertura: tFin > 0
-      ? Math.round(Math.min(1, lat.filter((l) => l.aceptado).reduce((acc, l) => acc + l.rr, 0) / 1000 / tFin) * 100) / 100
-      : 0,
+    cobertura: coberturaDe(lat, tFin, plan),
   };
   delete sesion.enCurso;
   if (s.tipo === 'calibracion') {
@@ -519,6 +619,7 @@ export function reconciliarSesion(s, latidos = [], segmentosExistentes = []) {
     sesion.calibracion = { resultados, elegido: null, guardado: false, anterior: null, coincide: null, resonanciaFase };
   }
   sesion.resumen = resumenSesion(sesion, lat, todos);
+  if (conPlanVivo(s.tipo)) agregarMedidasRetos(sesion, plan, lat, tFin);
   return { sesion, segmentos };
 }
 

@@ -5,7 +5,11 @@ import {
 } from './medidas.js';
 
 const BLANCO = ESPECTRO[0];
+const OSCURO = { nombre: 'Oscuro', hex: '#000000' };
 const ASENTAMIENTO_S = 30;
+const RETOS = { calculo: { dur: 60, recuperacion: 240, etiqueta: 'Cálculo mental' },
+  frio: { dur: 60, recuperacion: 240, etiqueta: 'Frío en la cara' } };
+export const AVISO_REPETIR = 'Se perdió la señal; repetimos esta tanda';
 
 /** Fase de la guía de respiración (misma fórmula que respiracion.py). */
 export function faseGuia(t_s, ritmo, fracInhalar = 0.5) {
@@ -32,6 +36,44 @@ function sortear(lista, rng) {
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
+}
+
+/**
+ * Segmento de las sesiones nuevas: `clase`, `dur_s` (null si es abierto) y, si es abierto,
+ * `abierto: true`. Los tiempos los pone tiemposPlan.
+ */
+function pieza(clase, dur_s, color, etiqueta, { ritmo = null, medir = false, ...extra } = {}) {
+  const g = { inicio_s: 0, fin_s: 0, ritmo, color, etiqueta, medir, clase, dur_s, ...extra };
+  if (dur_s === null) g.abierto = true;
+  return g;
+}
+
+/**
+ * Pone inicio_s y fin_s seguidos según `dur_s`; un segmento abierto termina en Infinity, y los
+ * que vienen después también empiezan y terminan en Infinity. Cambia el plan y lo devuelve.
+ */
+export function tiemposPlan(plan) {
+  let t = 0;
+  for (const g of plan) {
+    g.inicio_s = t;
+    g.fin_s = g.abierto ? Infinity : t + g.dur_s;
+    t = g.fin_s;
+  }
+  return plan;
+}
+
+/** Preparación, tanda de conteo y pregunta abierta (interocepción). */
+export function piezasTanda(dur, color) {
+  return [
+    pieza('prep', 10, color, 'Prepárate'),
+    pieza('tanda', dur, color, 'Cuenta tus latidos'),
+    pieza('pregunta', null, color, '¿Cuántos latidos contaste?'),
+  ];
+}
+
+/** Aviso de 5 s antes de repetir una tanda que perdió la señal. */
+export function piezaAviso(color) {
+  return pieza('aviso', 5, color, AVISO_REPETIR);
 }
 
 /** Arma los segmentos de una sesión. */
@@ -74,6 +116,23 @@ export function planSesion(tipo, opts = {}, rng = Math.random) {
       t += 180;
     });
     return out;
+  }
+  if (tipo === 'interocepcion') {
+    const color = opts.color || OSCURO;
+    return tiemposPlan(sortear([25, 35, 45], rng).flatMap((dur) => piezasTanda(dur, color)));
+  }
+  if (tipo === 'recuperacion') {
+    const { reto, guiada = false, ritmo = 6, color = BLANCO } = opts;
+    const calma = pieza('calma', 180, BLANCO, 'Calma', { medir: true });
+    const rec = (dur) => pieza('recuperacion', dur, guiada ? color : BLANCO, 'Recuperación',
+      { medir: true, ritmo: guiada ? ritmo : null });
+    if (reto === 'inmersion') {
+      return tiemposPlan([calma, pieza('entrar', null, BLANCO, 'Entra al agua'),
+        pieza('agua', null, BLANCO, 'En el agua'), rec(360)]);
+    }
+    const r = RETOS[reto];
+    if (!r) throw new Error(`Reto desconocido: ${reto}`);
+    return tiemposPlan([calma, pieza('reto', r.dur, BLANCO, r.etiqueta, { reto }), rec(r.recuperacion)]);
   }
   throw new Error(`Tipo de sesión desconocido: ${tipo}`);
 }

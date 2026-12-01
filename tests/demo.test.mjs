@@ -55,3 +55,56 @@ test('demo: parar() detiene los latidos', () => {
   mock.timers.reset();
   assert.equal(n, antes);
 });
+
+test('demo: paquetes cada ~1 s con uno o más R-R', () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  const paquetes = [];
+  const demo = iniciarDemo({ onLatidos: (pulso, rr) => paquetes.push({ ms: Date.now(), rr, pulso }), faseActual: () => null, rng: crearRng(7) });
+  for (let i = 0; i < 600; i++) mock.timers.tick(100);
+  demo.parar();
+  mock.timers.reset();
+  assert.ok(paquetes.length >= 50 && paquetes.length <= 62, `${paquetes.length}`);
+  assert.ok(paquetes.every((p) => p.rr.length >= 1));
+  assert.ok(paquetes.some((p) => p.rr.length >= 2));
+  for (let i = 1; i < paquetes.length; i++) {
+    const dt = paquetes[i].ms - paquetes[i - 1].ms;
+    assert.ok(dt >= 1000 && dt <= 1080 + 100, `dt ${dt}`); // +100: resolución del tick
+  }
+});
+
+/** Pulso medio de 10 a 40 s con un estado fijo. */
+function pulsoCon(estado) {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const rrs = [];
+  let t = 0;
+  const demo = iniciarDemo({
+    onLatidos: (pulso, rr) => { for (const x of rr) { t += x / 1000; if (t > 10 && t < 40) rrs.push(x); } },
+    faseActual: () => 0,
+    estadoActual: estado,
+    rng: crearRng(),
+  });
+  for (let i = 0; i < 450; i++) mock.timers.tick(100);
+  demo.parar();
+  mock.timers.reset();
+  return media(rrs.map((x) => 60000 / x));
+}
+
+test('demo: frena ~3 lpm en los primeros 6 s de «Observa el color»', () => {
+  const sinNada = pulsoCon(undefined);
+  const observando = pulsoCon(() => ({ t: 3, segmento: { observar: true, inicio_s: 0 } }));
+  const yaPaso = pulsoCon(() => ({ t: 8, segmento: { observar: true, inicio_s: 0 } }));
+  assert.ok(sinNada - observando > 2 && sinNada - observando < 4, `${sinNada} vs ${observando}`);
+  assert.ok(Math.abs(sinNada - yaPaso) < 0.5, `${sinNada} vs ${yaPaso}`);
+});
+
+test('demo: sube en el cálculo y en el agua, baja con el frío', () => {
+  const sinNada = pulsoCon(() => ({ t: 0, segmento: { clase: 'calma', inicio_s: 0 } }));
+  const calculo = pulsoCon(() => ({ t: 0, segmento: { clase: 'reto', reto: 'calculo', inicio_s: 0 } }));
+  const agua = pulsoCon(() => ({ t: 0, segmento: { clase: 'agua', inicio_s: 0 } }));
+  const frio = pulsoCon(() => ({ t: 0, segmento: { clase: 'reto', reto: 'frio', inicio_s: 0 } }));
+  assert.ok(calculo - sinNada > 8, `${calculo} vs ${sinNada}`);
+  assert.ok(agua - sinNada > 8);
+  assert.ok(sinNada - frio > 5, `${frio} vs ${sinNada}`);
+  // un estado que falla no detiene la demo
+  assert.ok(Number.isFinite(pulsoCon(() => { throw new Error('x'); })));
+});

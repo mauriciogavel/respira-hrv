@@ -47,6 +47,7 @@ export function filaHistorial(sesion, resumen) {
   const valida = !Number.isNaN(d.getTime());
   const dia = valida ? `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` : '';
   const md = resumen.medidas || {};
+  const rec = resumen.recuperacion || {};
   const sello = valida ? `${dia}_${p(d.getHours())}${p(d.getMinutes())}` : String(sesion.fecha);
   return {
     // hora local «AAAA-MM-DD HH:MM», como historial.csv de la Mac
@@ -72,9 +73,14 @@ export function filaHistorial(sesion, resumen) {
     dfa_a1: redondear(md.dfaA1, 3),
     reserva_vagal_pct: redondear(resumen.reservaVagal, 0),
     distracciones: redondear(resumen.distracciones?.marcas, 0),
-    // reto, reactividad, reflejo, medio camino, vuelta, rebote e interocepción: vacías hasta la tarea 6
-    reto: '', reactividad_lpm: '', reflejo_lpm: '', medio_camino_s: '', vuelta_s: '', rebote_pct: '',
-    interocepcion_pct: '',
+    // recuperación e interocepción: vacías en los demás tipos
+    reto: sesion.reto ?? '',
+    reactividad_lpm: redondear(rec.reactividad, 1),
+    reflejo_lpm: redondear(rec.reflejo, 1),
+    medio_camino_s: redondear(rec.medioCamino, 1),
+    vuelta_s: redondear(rec.vuelta, 1),
+    rebote_pct: redondear(rec.rebote, 0),
+    interocepcion_pct: redondear(resumen.interocepcion?.precision, 0),
   };
 }
 

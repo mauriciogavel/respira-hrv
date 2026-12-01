@@ -36,4 +36,6 @@ export const NOMBRES_TIPO = {
   calibracion: 'Calibración',
   color: 'Un color',
   bloques: 'Bloques de color',
+  interocepcion: 'Interocepción',
+  recuperacion: 'Recuperación',
 };

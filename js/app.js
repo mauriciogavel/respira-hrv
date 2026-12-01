@@ -307,6 +307,7 @@ function empezar() {
     app.demoActivo = iniciarDemo({
       onLatidos: (pulso, rr) => motor.recibir(pulso, rr),
       faseActual: () => { const g = motor.guia(); return g ? g.apertura : null; },
+      estadoActual: () => motor.estado(),
     });
   }
   motor.fin
