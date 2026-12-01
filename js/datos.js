@@ -93,6 +93,7 @@ export async function abrirDatos() {
       const tx = bd.transaction('segmentos', 'readwrite');
       const st = tx.objectStore('segmentos');
       const fin = transaccion(tx);
+      fin.catch(() => {}); // si getAllKeys falla, el error sale por aquí abajo; sin promesa sin manejar
       const claves = await pedido(st.index('sesionId').getAllKeys(IDBKeyRange.only(sesionId)));
       for (const k of claves) st.delete(k);
       for (const g of lista) st.put(g);

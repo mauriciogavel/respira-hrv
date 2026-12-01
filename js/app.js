@@ -10,7 +10,7 @@ import { crearDatosMemoria, datosDeSesion } from './datos-memoria.js';
 import { crearPantallaSesion } from './pantalla-sesion.js';
 import { crearPantallaComparar } from './pantalla-comparar.js';
 import { prepararAudio } from './sonido.js';
-import { $, fmtNum, fmtFecha, esc } from './util.js';
+import { $, fmtNum, fmtFecha, esc, FRIO_COMO } from './util.js';
 
 export const AVISO = 'Esta app es una herramienta de bienestar y relajación. No diagnostica ni trata enfermedades. '
   + 'Si tienes una condición del corazón, consulta a tu médico antes de usarla.';
@@ -22,6 +22,7 @@ export const ADVERTENCIAS_RETO = {
   frio: [
     'Puede bajar mucho el pulso. Evítalo si te desmayas con facilidad o tienes alteraciones del ritmo cardíaco.',
     'Ten a mano una toalla mojada en agua con hielo.',
+    FRIO_COMO,
   ],
   inmersion: [
     'Nunca lo hagas solo. No lo hagas si tienes una enfermedad del corazón, presión alta no controlada, embarazo o marcapasos. '

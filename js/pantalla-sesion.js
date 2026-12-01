@@ -1,7 +1,7 @@
 // Pantallas Sesión (círculo de la guía y curva del pulso) y Fin de sesión.
 import { ultimaLineaBase } from './sesion.js';
 import { lineaBaseDe } from './medidas.js';
-import { $, fmtNum, fmtEntero, fmtFecha, fmtReloj, esc, rgbDeHex, NOMBRES_TIPO } from './util.js';
+import { $, fmtNum, fmtEntero, fmtFecha, fmtReloj, esc, rgbDeHex, NOMBRES_TIPO, FRIO_COMO } from './util.js';
 import { htmlMasMedidas, htmlRecuperacion, htmlInterocepcion, textoSugerencia, tituloFin, avisoFin } from './fin-medidas.js';
 import { pitido, prepararAudio } from './sonido.js';
 
@@ -18,6 +18,16 @@ const SIN_DISTRAJE = ['reto', 'entrar', 'agua', 'prep', 'tanda', 'pregunta', 'av
 // segmentos en los que el círculo se cambia por texto
 const SEGUNDOS_QUITALO = 8;         // «Quítalo» se ve al empezar la recuperación del frío
 const SIN_CIRCULO = ['reto', 'entrar', 'agua'];
+const INMERSION_CALMA = 'Sentado junto a la tina, con la banda puesta. Respira tranquilo.';
+const INMERSION_FUERA = 'Fuera del agua, sentado y con la banda puesta.';
+
+/** Subtítulo de la calma y de la recuperación (sin guía) según el reto. */
+function subCalma(reto, clase) {
+  if (clase === 'calma' && reto === 'frio') return FRIO_COMO;
+  if (clase === 'calma' && reto === 'inmersion') return INMERSION_CALMA;
+  if (clase === 'recuperacion' && reto === 'inmersion') return `${INMERSION_FUERA} Respira tranquilo.`;
+  return 'Respira libre, tranquilo';
+}
 
 export function crearPantallaSesion(app) {
   const lienzo = $('lienzo-circulo');
@@ -195,7 +205,10 @@ export function crearPantallaSesion(app) {
     }
     if (s.tipo === 'color') return s.color.nombre + (s.adaptativo ? ' · adaptativo' : '');
     if (s.tipo === 'interocepcion') return 'Interocepción';
-    if (s.tipo === 'recuperacion') return `Recuperación · ${e.segmento.etiqueta}`;
+    if (s.tipo === 'recuperacion') {
+      const et = e.segmento.etiqueta;
+      return `Recuperación · ${et === 'Recuperación' ? 'Vuelta a la calma' : et}`;
+    }
     if (e.segmento.observar || (e.enPausa && e.segmento.etiqueta === 'Prepárate')) return e.segmento.etiqueta;
     if (e.enPausa) return `Pausa · ${e.bloque.faltan === 1 ? 'falta 1 bloque' : `faltan ${e.bloque.faltan} bloques`}`;
     return `Bloque ${e.bloque.actual} de ${e.bloque.total} · ${e.segmento.color.nombre}`;
@@ -321,18 +334,21 @@ export function crearPantallaSesion(app) {
       sub = fmtReloj(e.t - seg.inicio_s);
       subGrande = true;
     } else if (!g) {
-      if (tipo === 'bloques' && !seg.medir) fase = seg.etiqueta;   // Prepárate, Pausa, Observa el color
-      else if (clase === 'calma') fase = 'Calma';
+      if (tipo === 'bloques' && !seg.medir) {      // Prepárate, Pausa, Observa el color: sin guía
+        fase = seg.etiqueta;
+        sub = 'Respira libre';
+      } else if (clase === 'calma') fase = 'Calma';
       else if (clase === 'recuperacion') fase = 'Recuperación';
       else fase = tipo === 'linea-base' ? 'Respira normal' : 'Respira libre';
-      if (clase === 'calma' || clase === 'recuperacion') sub = 'Respira libre, tranquilo';
+      if (clase === 'calma' || clase === 'recuperacion') sub = subCalma(m.sesion.reto, clase);
       if (tipo === 'calibracion') sub = `Siguiente ritmo en ${fmtReloj(seg.fin_s - e.t)}`;
     } else if (e.enPausa) {
       fase = seg.etiqueta;                 // Prepárate o Pausa
       sub = `${g.fase} ${Math.ceil(g.falta_s)}`;
     } else {
       fase = `${g.fase} ${Math.ceil(g.falta_s)}`;
-      sub = tipo === 'calibracion' ? `Ritmo ${fmtNum(g.ritmo)} /min` : '';
+      sub = tipo === 'calibracion' ? `Ritmo ${fmtNum(g.ritmo)} /min`
+        : clase === 'recuperacion' && m.sesion.reto === 'inmersion' ? INMERSION_FUERA : '';
     }
     poner('ses-fase', fase);
     $('ses-fase').classList.toggle('reto', clase === 'reto');

@@ -128,3 +128,18 @@ test('tandaValida tolera elementos null', () => {
   const l = [null, ...Array.from({ length: 30 }, (_, i) => ({ tr: i + 0.5, rr: 1000, aceptado: true })), undefined];
   assert.equal(tandaValida(l, 0, 30), true);
 });
+
+test('extremo del reto: un latido suelto justo tras retoInicio no fija el pico ni el mínimo', () => {
+  // en el primer segundo del reto solo hay un latido (raro); su ventana de 5 s desde retoInicio tiene 1 latido
+  const conSuelto = (curva, rr) => [
+    ...latidos(0, FIN, curva).filter((l) => l.tr < RETO_INI || l.tr >= RETO_INI + 1.2),
+    { t: RETO_INI + 0.5, tr: RETO_INI + 0.5, rr, aceptado: true },
+  ].sort((a, b) => a.tr - b.tr);
+  const c = medidasRecuperacion(conSuelto(curvaCalculo, 500), opc('calculo'));   // latido suelto a 120 lpm
+  cerca(c.reactividad, 20, 1.5);   // el pico real (90 lpm al final del reto), no 120 − 70
+  const curvaFrio = (t) => (t < RETO_INI ? 70 : t < RETO_FIN ? 70 - 15 * (1 - Math.exp(-(t - RETO_INI) / 10))
+    : 55 + 15 * (1 - Math.exp(-(t - RETO_FIN) / 30)));
+  const f = medidasRecuperacion(conSuelto(curvaFrio, 60000 / 35), opc('frio'));   // latido suelto a 35 lpm
+  cerca(f.reflejo, 15, 1.5);       // el mínimo real (55 lpm), no 70 − 35
+  assert.ok(f.tReflejo > 10, `tReflejo ${f.tReflejo}`);
+});

@@ -1,6 +1,7 @@
 // Pantalla Comparar: colores por medida, recuperación e interocepción.
 import { compararColores, curvasRespuesta, compararRecuperacion, historialInterocepcion, nombreReto, ORDEN_RETOS } from './comparar.js';
 import { MEDIDAS, MEDIDA_POR_ID } from './medidas-info.js';
+import { cambioPulso } from './fin-medidas.js';
 import { $, fmtEntero, fmtNum, esc } from './util.js';
 
 const POCOS = 'aún pocos datos para concluir';
@@ -122,9 +123,12 @@ export function crearPantallaComparar(app) {
       `<text x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="middle">${t > 0 ? '+' : ''}${t} s</text>`).join('');
     const lineas = curvas.map((c) => {
       const pts = c.curva.map((v, i) => (typeof v === 'number' ? `${x(i).toFixed(1)},${y(v).toFixed(1)}` : null)).filter(Boolean).join(' ');
-      return `<polyline points="${pts}" fill="none" stroke="${esc(c.hex)}" stroke-width="2.5" stroke-linejoin="round"/>`;
+      // menos de 5 bloques: línea atenuada, como las barras tenues
+      return `<polyline points="${pts}" fill="none" stroke="${esc(c.hex)}" stroke-width="2.5" stroke-linejoin="round"${c.pocosDatos ? ' stroke-opacity=".35" stroke-dasharray="5 3"' : ''}/>`;
     }).join('');
-    const ley = curvas.map((c) => `<span><span class="punto" style="background:${esc(c.hex)};width:12px;height:12px"></span> ${esc(c.color)} · ${plural(c.n, 'bloque', 'bloques')}</span>`).join('');
+    const ley = curvas.map((c) => `<span${c.pocosDatos ? ' class="tenue"' : ''}><span class="punto" style="background:${esc(c.hex)};width:12px;height:12px"></span> ${esc(c.color)} · ${plural(c.n, 'bloque', 'bloques')}</span>`).join('');
+    const pocos = curvas.filter((c) => c.pocosDatos).map((c) => c.color);
+    const notaPocos = pocos.length ? `<p class="cmp-pocos">${esc(pocos.join(', '))}: ${POCOS}</p>` : '';
     $('cmp-lista').innerHTML = `<div class="tarjeta">
       <svg class="cmp-curvas" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cambio del pulso en lpm al aparecer cada color">
         <line x1="${ml}" x2="${W - mr}" y1="${y(0)}" y2="${y(0)}" stroke="currentColor" stroke-opacity=".4" stroke-dasharray="3 3"/>
@@ -135,6 +139,7 @@ export function crearPantallaComparar(app) {
         ${lineas}${ejes}
       </svg>
       <p class="cmp-leyenda">${ley}</p>
+      ${notaPocos}
       <p class="nota">Cambio del pulso (lpm) frente a justo antes de que apareciera el color. Solo dice algo con muchas repeticiones.</p>
     </div>`;
   }
@@ -150,10 +155,11 @@ export function crearPantallaComparar(app) {
     $('cmp-lista').innerHTML = ORDEN_RETOS.filter((r) => filas.some((f) => f.reto === r)).map((r) => {
       const tarjetas = filas.filter((f) => f.reto === r).map((f) => {
         const hex = f.hex || '#9aa7b5';
+        // valor positivo: el pulso bajó con el frío (reflejo) o subió con el reto (reactividad)
         const dato = r === 'frio'
-          ? ['Cuánto bajó tu pulso con el frío', f.reflejo]
-          : ['Cuánto subió tu pulso', f.reactividad];
-        const lpm = (e) => (e.media === null ? 'sin datos' : `${fmtNum(Math.abs(e.media), 1)} lpm`);
+          ? ['Con el frío, tu pulso', f.reflejo, 'baja']
+          : ['Durante el reto, tu pulso', f.reactividad, 'sube'];
+        const cambio = dato[1].media === null ? `${dato[0]}: sin datos` : `${dato[0]} ${cambioPulso(dato[1].media, dato[2])}`;
         const rebote = f.rebote.media === null ? 'sin datos'
           : `${f.rebote.media >= 0 ? '+' : '−'}${fmtNum(Math.abs(f.rebote.media), 0)} %`;
         return `<div class="tarjeta cmp-color">
@@ -163,7 +169,7 @@ export function crearPantallaComparar(app) {
           </div>
           ${barra('Medio camino', f.medioCamino, 0, maxSeg, hex, seg)}
           ${barra('Vuelta a la calma', f.vuelta, 0, maxSeg, hex, seg)}
-          <p class="cmp-texto">${dato[0]}: ${lpm(dato[1])} · Variabilidad al final vs. al inicio: ${rebote}</p>
+          <p class="cmp-texto">${cambio} · Variabilidad al final vs. al inicio: ${rebote}</p>
           <p class="nota">Medio camino: segundos en recuperar la mitad; vuelta: segundos en volver a tu pulso de base.</p>
           ${f.n < 5 ? `<p class="cmp-pocos">${POCOS}</p>` : ''}
         </div>`;
@@ -193,6 +199,7 @@ export function crearPantallaComparar(app) {
       </svg>
       <p class="cmp-leyenda"><span>${esc(fecha(h[0].fecha))}${h.length > 1 ? ` → ${esc(fecha(ult.fecha))}` : ''}</span><span>${plural(h.length, 'sesión', 'sesiones')}</span></p>
       <p>Última: <strong>${fmtEntero(ult.precision)} %</strong> de precisión${ult.confianza !== null ? ` · confianza ${fmtNum(ult.confianza, 1)} de 10` : ''}.</p>
+      <p class="nota">Precisión: qué tan cerca estuvo tu conteo de tus latidos reales.</p>
     </div>`;
   }
 

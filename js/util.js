@@ -39,3 +39,6 @@ export const NOMBRES_TIPO = {
   interocepcion: 'Interocepción',
   recuperacion: 'Recuperación',
 };
+
+/** Cómo poner el frío en la cara: se lee antes de empezar (durante el reto no se ve la pantalla). */
+export const FRIO_COMO = 'Cuando suene, pon la toalla en la frente, los ojos y las mejillas. Respira normal, sin aguantar el aire.';

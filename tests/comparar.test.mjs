@@ -90,3 +90,15 @@ test('compararColores: desfase usa media circular (+170 y −170 no dan 0)', () 
   assert.equal(g.valor.max, 170);
   assert.equal(g.valor.n, 2);
 });
+
+test('curvasRespuesta: pocosDatos con menos de 5 bloques del color', () => {
+  const c = Array.from({ length: 31 }, () => 1);
+  const segs = [...Array.from({ length: 5 }, () => seg('b', AZUL, { respuesta: { curva: c } })),
+    ...Array.from({ length: 4 }, () => seg('b', ROJO, { respuesta: { curva: c } }))];
+  const r = curvasRespuesta([bloques('b')], segs);
+  const por = Object.fromEntries(r.map((x) => [x.hex, x]));
+  assert.equal(por[AZUL.hex].n, 5);
+  assert.equal(por[AZUL.hex].pocosDatos, false);
+  assert.equal(por[ROJO.hex].n, 4);
+  assert.equal(por[ROJO.hex].pocosDatos, true);
+});

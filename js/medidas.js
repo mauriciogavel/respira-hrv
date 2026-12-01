@@ -170,6 +170,7 @@ export function cicloEn(guia, t) {
   }
   if (!a || !b) return null;
   if (b.t === a.t) return Number.isFinite(a.ciclos) ? a.ciclos : null;
+  if (b.ciclos < a.ciclos) return null;   // la guía se reinició (Observa, Pausa): entre medio no hubo guía
   if (a.ritmo !== b.ritmo && b.t - a.t > 1.5) return null;
   const c = a.ciclos + ((b.ciclos - a.ciclos) * (t - a.t)) / (b.t - a.t);
   return Number.isFinite(c) ? c : null;

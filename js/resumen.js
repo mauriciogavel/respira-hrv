@@ -29,7 +29,9 @@ export function resumenSesion(sesion, latidos = [], segmentos = [], ctx = {}) {
   r.medidas = medidos.length === 1 ? (medidos[0].metricas ?? null) : null;
   const rv = seguro(() => reservaVagal(r.rmssd, ctx?.rmssdBase));
   r.reservaVagal = num(rv) ? rv : null;
-  r.distracciones = seguro(() => analizarDistracciones(sesion.coherenciaSerie, sesion.marcas, sesion.duracion_s));
+  // sin lista de marcas (sesión de antes del botón «Me distraje»): null, no «0 distracciones»
+  r.distracciones = Array.isArray(sesion.marcas)
+    ? seguro(() => analizarDistracciones(sesion.coherenciaSerie, sesion.marcas, sesion.duracion_s)) : null;
   return r;
 }
 

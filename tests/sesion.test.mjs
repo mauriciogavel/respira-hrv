@@ -642,7 +642,7 @@ test('bloques v2: Observa el color quieto antes de cada bloque', () => {
   const [obs] = ctx.s.plan.filter((g) => g.observar);
   ctx.s.iniciar();
   ctx.r.pasar(10); ctx.s.tic();
-  assert.equal(ctx.s.guia().ritmo, 6);        // Prepárate: guía como en las pausas
+  assert.equal(ctx.s.guia(), null);           // Prepárate: sin guía, se respira libre
   assert.equal(ctx.s.estado().observando, false);
   ctx.r.pasar(15); ctx.s.tic();               // t = 25: Observa
   const e = ctx.s.estado();
@@ -803,16 +803,17 @@ test('coherenciaAlta en vivo usa solo los latidos del segmento: coincide con tie
   assert.ok(Math.abs(visto - guardado) <= 3, `en vivo ${visto} vs guardado ${guardado}`);
 });
 
-test('guía: al detenerse queda un punto de cierre; cicloEn coincide con la guía de la pantalla antes de cada Observa', () => {
-  const ctx = nueva({ config: { tipo: 'bloques', colores: [ROJO, AZUL], ritmo: 6 } });
-  const observas = ctx.s.plan.filter((g) => g.observar).map((g) => g.inicio_s);
+test('guía: al detenerse queda un punto de cierre; cicloEn coincide con la guía de la pantalla antes de cada Pausa', () => {
+  const ctx = nueva({ config: { tipo: 'bloques', colores: [ROJO, AZUL, VERDE], ritmo: 6 } });
+  // en el plan 2 la guía se detiene al terminar cada bloque (empieza la Pausa)
+  const finesBloque = ctx.s.plan.filter((g) => g.medir).map((g) => g.fin_s).slice(0, -1);
   ctx.s.iniciar();
   const muestras = [];
-  while (ctx.s.tiempo() < 275) {
+  while (ctx.s.tiempo() < finesBloque.at(-1) + 5) {
     ctx.r.pasar(0.05); ctx.s.tic();
     const t = ctx.s.tiempo();
     const g = ctx.s.guia();
-    if (g && observas.some((o) => t >= o - 1 && t < o)) {
+    if (g && finesBloque.some((o) => t >= o - 1 && t < o)) {
       const periodo = 60 / g.ritmo;
       const x = g.fase === 'Inhala' ? 0.5 - g.falta_s / periodo : 1 - g.falta_s / periodo;
       muestras.push({ t, x });
@@ -1230,4 +1231,108 @@ test('tipos viejos: duración finita y restante numérico', () => {
     assert.equal(ctx.s.sesion.plan, undefined);
     assert.equal(ctx.s.sesion.tandas, undefined);
   }
+});
+
+// --- revisión final: guía en gris, distracciones de sesiones viejas, ciclo en el CSV ---------
+
+function semilla(n) {
+  let a = n >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test('bloques v2: sin guía en Prepárate ni en Pausa (ni puntos de guía dentro)', () => {
+  const ctx = nueva({ config: { tipo: 'bloques', colores: [ROJO, AZUL, VERDE], ritmo: 6 } });
+  const grises = ctx.s.plan.filter((g) => !g.medir);   // Prepárate, Pausa y Observa
+  ctx.s.iniciar();
+  while (!ctx.s.terminada && ctx.s.tiempo() < ctx.s.duracion - 0.1) {
+    ctx.r.pasar(0.1); ctx.s.tic();
+    const t = ctx.s.tiempo();
+    if (grises.some((g) => t >= g.inicio_s && t < g.fin_s)) assert.equal(ctx.s.guia(), null, `t ${t}`);
+  }
+  const puntos = ctx.s.sesion.guia;
+  assert.ok(!puntos.some((p) => p.t < 30), 'sin guía en [0, 30)');
+  for (const p of ctx.s.plan.filter((g) => g.etiqueta === 'Pausa')) {
+    // solo el punto de cierre, justo en el inicio de la Pausa
+    assert.ok(!puntos.some((q) => q.t > p.inicio_s + 1e-9 && q.t < p.fin_s + 10), `guía dentro de la Pausa en ${p.inicio_s}`);
+  }
+  // cada bloque arranca en Inhala, con ciclos = 0 en su inicio
+  for (const b of ctx.s.plan.filter((g) => g.medir)) {
+    assert.ok(puntos.some((p) => Math.abs(p.t - b.inicio_s) < 1e-9 && p.ciclos === 0), `inicio ${b.inicio_s}`);
+  }
+});
+
+test('bloques v1: la guía sigue corriendo en la Pausa (sin cambios)', () => {
+  const ctx = nueva({ config: { tipo: 'bloques', colores: [ROJO, AZUL], ritmo: 6, versionPlan: 1 } });
+  ctx.s.iniciar();
+  ctx.r.pasar(200); ctx.s.tic();             // Pausa del plan 1: 180–240
+  assert.equal(ctx.s.estado().enPausa, true);
+  assert.equal(ctx.s.guia().ritmo, 6);
+});
+
+/**
+ * Persona que sigue la guía en los bloques y respira a su aire (ritmo y fase al azar) cuando no hay
+ * guía. El color no le hace nada al pulso.
+ */
+function latirRespirandoLibre(ctx, rng) {
+  let tramo = null;   // {f, fase} de la respiración libre en curso
+  while (!ctx.s.terminada) {
+    const t = ctx.s.tiempo();
+    const g = ctx.s.guia();
+    let apertura;
+    if (g) { apertura = g.apertura; tramo = null; } else {
+      if (!tramo) tramo = { f: 0.18 + 0.12 * rng(), fase: rng() };
+      apertura = (1 - Math.cos(2 * Math.PI * (tramo.f * t + tramo.fase))) / 2;
+    }
+    latir(ctx, Math.round(950 - 120 * apertura + 6 * (rng() - 0.5)));
+  }
+}
+
+test('bloques v2: sin efecto del color, la respuesta media es ≈ 0 (la guía ya no la sesga)', async () => {
+  const dominantes = [];
+  for (let k = 1; k <= 8; k++) {
+    const rng = semilla(k * 7919);
+    const ctx = nueva({ config: { tipo: 'bloques', colores: [ROJO, AZUL, VERDE, ESPECTRO[3]], ritmo: 6, rng } });
+    latirRespirandoLibre(ctx, rng);
+    const r = await ctx.s.fin;
+    for (const g of r.segmentos) {
+      const resp = g.metricas.respuesta;
+      assert.ok(resp, 'respuesta');
+      dominantes.push(Math.abs(resp.frena) > resp.acelera ? resp.frena : resp.acelera);
+    }
+  }
+  assert.equal(dominantes.length, 32);
+  const media = dominantes.reduce((a, b) => a + b, 0) / dominantes.length;
+  assert.ok(Math.abs(media) < 1.5, `media ${media.toFixed(2)} lpm`);
+  // y no siempre en el mismo sentido
+  assert.ok(dominantes.some((d) => d > 0) && dominantes.some((d) => d < 0));
+});
+
+test('recalcularMetricas: sesión vieja sin marcas → distracciones null, no 0', async () => {
+  const { datos } = await almacenViejo();
+  await recalcularMetricas(datos);
+  const todas = new Map((await datos.listarTodas()).map((s) => [s.id, s]));
+  for (const id of ['lb', 'bl']) {
+    const s = todas.get(id);
+    assert.equal(s.resumen.distracciones, null, id);
+    assert.equal(filaHist4(s, s.resumen).distracciones, '');
+  }
+  const [g] = await datos.segmentosDe('lb');
+  assert.equal(g.metricas.distraccionesMin, null);
+  assert.equal(filaSegmento(g, todas.get('lb')).distracciones_min, '');
+});
+
+test('filasLatidosSesion: ciclo vacío entre un reinicio de la guía (Observa el color)', () => {
+  const guia = [{ t: 0, ciclos: 0, ritmo: 6 }, { t: 100, ciclos: 10, ritmo: 6 }, { t: 110, ciclos: 0, ritmo: 6 },
+    { t: 120, ciclos: 1, ritmo: 6 }];
+  const lat = [95, 105, 115].map((t) => ({ sesionId: 's', t, rr: 1000, aceptado: true }));
+  const filas = filasLatidosSesion({ id: 's', guia }, lat);
+  assert.equal(filas[0].ciclo, 0.5);
+  assert.equal(filas[1].ciclo, '');    // entre el cierre (10 ciclos) y el reinicio (0): sin guía
+  assert.equal(filas[2].ciclo, 0.5);
 });

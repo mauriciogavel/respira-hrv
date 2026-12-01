@@ -322,3 +322,14 @@ test('analizarDistracciones: una caída sostenida cuenta como una sola', () => {
   assert.equal(a.caidas, 1);
   assert.equal(a.coincidencias, 1);
 });
+
+test('cicloEn: tras un reinicio de la guía (ciclos que bajan) da null, no una fase inventada', () => {
+  // la guía corre hasta 100 s (10 ciclos), se detiene en Observa y vuelve a 0 en 110 s, con el mismo ritmo
+  const g = [{ t: 99, ciclos: 9.9, ritmo: 6 }, { t: 100, ciclos: 10, ritmo: 6 }, { t: 110, ciclos: 0, ritmo: 6 },
+    { t: 111, ciclos: 0.1, ritmo: 6 }];
+  assert.equal(cicloEn(g, 105), null);
+  assert.equal(cicloEn(g, 100.5), null);
+  assert.ok(Math.abs(cicloEn(g, 99.5) - 9.95) < 1e-12);
+  assert.ok(Math.abs(cicloEn(g, 110.5) - 0.05) < 1e-12);
+  assert.equal(cicloEn(g, 110), 0);
+});

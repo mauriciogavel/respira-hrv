@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MEDIDAS } from '../js/medidas-info.js';
-import { htmlMasMedidas, htmlRecuperacion, htmlInterocepcion, textoDistracciones, textoSugerencia, tituloFin, avisoFin, textoRespuesta } from '../js/fin-medidas.js';
+import { htmlMasMedidas, htmlRecuperacion, htmlInterocepcion, textoDistracciones, textoSugerencia, tituloFin, avisoFin, textoRespuesta,
+  cambioPulso, tituloGrupo } from '../js/fin-medidas.js';
 
 test('MEDIDAS: 11 ids y explicaciones cortas', () => {
   const ids = ['coherencia', 'rmssd', 'reservaVagal', 'tiempoCoherencia', 'amplitud', 'desfase', 'frenado', 'entropia', 'dfaA1', 'distraccionesMin', 'respuesta'];
@@ -12,7 +13,8 @@ test('MEDIDAS: 11 ids y explicaciones cortas', () => {
 test('Fin: sin línea base ni reserva vagal → frase de ayuda', () => {
   const s = { tipo: 'color', resumen: { medidas: { coherencia: 60, rmssd: 30, reservaVagal: null }, reservaVagal: null } };
   const h = htmlMasMedidas({ sesion: s, hayLineaBase: false });
-  assert.match(h, /Haz una línea base antes para ver tu reserva vagal/);
+  assert.match(h, /Haz una línea base antes para ver cuánto sube tu variabilidad sobre ella\./);
+  assert.doesNotMatch(h, /reserva vagal/);
   assert.match(h, /<details class="mas-medidas">/);
   assert.doesNotMatch(h, /Sobre tu línea base/);
 });
@@ -96,4 +98,65 @@ test('Fin: reflejo según el reto', () => {
   assert.match(htmlRecuperacion(mk('frio'), []), /Con el frío en la cara, tu pulso bajó/);
   assert.match(htmlRecuperacion(mk('inmersion'), []), /Al entrar al agua, tu pulso bajó/);
   assert.match(htmlRecuperacion(mk('calculo'), []), /Durante el cálculo mental/);
+});
+
+// --- revisión final ---------------------------------------------------------------
+
+test('Fin: en calibración cada grupo se titula con su ritmo, no «Blanco»', () => {
+  const blanco = { nombre: 'Blanco', hex: '#ffffff' };
+  const seg = (ritmo) => ({ ritmo, color: blanco, etiqueta: `${String(ritmo).replace('.', ',')} /min`, metricas: { coherencia: 60 } });
+  const h = htmlMasMedidas({ sesion: { tipo: 'calibracion', resumen: { medidas: null } }, segmentos: [seg(6.5), seg(6)] });
+  assert.match(h, /6,5 \/min/);
+  assert.match(h, /6 \/min/);
+  assert.doesNotMatch(h, /Blanco/);
+  assert.equal(tituloGrupo('calibracion', { ritmo: 5.5, color: blanco }), '5,5 /min');
+  assert.equal(tituloGrupo('calibracion', { ritmo: null, color: blanco, etiqueta: 'Libre' }), 'Libre');
+  assert.equal(tituloGrupo('bloques', { ritmo: 6, color: { nombre: 'Rojo' } }), 'Rojo');
+});
+
+test('cambioPulso: el verbo sigue el signo', () => {
+  assert.equal(cambioPulso(12, 'sube'), 'subió 12 lpm');
+  assert.equal(cambioPulso(-3, 'sube'), 'bajó 3 lpm');
+  assert.equal(cambioPulso(4.5, 'baja'), 'bajó 4,5 lpm');
+  assert.equal(cambioPulso(-3, 'baja'), 'subió 3 lpm');
+  assert.equal(cambioPulso(null, 'baja'), '');
+  assert.equal(cambioPulso(NaN, 'sube'), '');
+});
+
+test('Fin: reflejo o reactividad negativos se dicen con el verbo contrario', () => {
+  const mk = (reto, rec) => ({ id: 'a', persona: 'M', tipo: 'recuperacion', reto, resumen: { recuperacion: rec } });
+  const h = htmlRecuperacion(mk('frio', { reflejo: -3, tReflejo: 10 }), []);
+  assert.match(h, /tu pulso subió 3 lpm en 10 s/);
+  assert.doesNotMatch(h, /-3/);
+  const c = htmlRecuperacion(mk('calculo', { reactividad: -2.5 }), []);
+  assert.match(c, /tu pulso bajó 2,5 lpm/);
+  assert.doesNotMatch(c, /-2/);
+});
+
+test('Fin: «Sobre tu línea base» usa la del segmento (como Comparar) y, sin ella, la de la sesión', () => {
+  const uno = { tipo: 'color', ritmo: 6, resumen: { reservaVagal: 30, medidas: { coherencia: 60, reservaVagal: 12 } } };
+  const h = htmlMasMedidas({ sesion: uno, hayLineaBase: true });
+  assert.match(h, /\+12/);
+  assert.doesNotMatch(h, /\+30/);
+  // bloques (varios segmentos): no hay medidas únicas, se muestra la de la sesión
+  const varios = { tipo: 'bloques', resumen: { reservaVagal: 30, medidas: null } };
+  const h2 = htmlMasMedidas({ sesion: varios, segmentos: [], hayLineaBase: true });
+  assert.match(h2, /Sobre tu línea base/);
+  assert.match(h2, /\+30/);
+});
+
+test('Fin: tiempo hasta la coherencia «no llegó» en sesiones y segmentos guiados', () => {
+  const guiada = { tipo: 'color', ritmo: 6, resumen: { medidas: { coherencia: 40, tiempoCoherencia: null } } };
+  const h = htmlMasMedidas({ sesion: guiada, hayLineaBase: true });
+  assert.match(h, /Tiempo hasta la coherencia<\/span><span class="valor-medio">no llegó<\/span>/);
+  const libre = { tipo: 'linea-base', ritmo: null, resumen: { medidas: { coherencia: 40, tiempoCoherencia: null } } };
+  assert.doesNotMatch(htmlMasMedidas({ sesion: libre }), /no llegó/);
+  const seg = { ritmo: 6, color: { nombre: 'Rojo', hex: '#f00' }, metricas: { coherencia: 50, tiempoCoherencia: null } };
+  const b = htmlMasMedidas({ sesion: { tipo: 'bloques', resumen: { medidas: null } }, segmentos: [seg], hayLineaBase: true });
+  assert.match(b, /no llegó/);
+  assert.match(b, /<strong>Tiempo hasta la coherencia:<\/strong>/);   // y su explicación
+});
+
+test('Fin: la sugerencia de resonancia dice que es aproximada', () => {
+  assert.match(textoSugerencia(15, 5.6), /cerca de 5,5 \/min \(aproximado\)\./);
 });

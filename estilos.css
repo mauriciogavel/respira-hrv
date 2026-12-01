@@ -240,4 +240,5 @@ body.en-sesion { transition: background-color .6s ease, color .6s ease; }
 .cmp-curvas { width: 100%; height: auto; display: block; }
 .cmp-curvas text { fill: var(--tenue); font-size: 10px; }
 .cmp-leyenda { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .85rem; color: var(--tenue); margin: 4px 0 0; }
+.cmp-leyenda .tenue { opacity: .5; }
 .cmp-reto { margin: 12px 0 4px; font-size: 1rem; }

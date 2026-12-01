@@ -124,8 +124,12 @@ export function crearSesion({
     return plan.length - 1;
   }
 
-  // en «Observa el color» el círculo queda quieto: sin guía
-  const ritmoBase = (seg) => (seg.observar ? null : conRitmoSesion ? ritmo : seg.ritmo);
+  // en «Observa el color» el círculo queda quieto: sin guía. En los bloques nuevos (plan ≥ 2) tampoco
+  // hay guía en Prepárate ni en Pausa: se respira libre, así el color no aparece siempre en la misma
+  // fase de la respiración. Las sesiones de plan 1 siguen como antes.
+  const sinGuiaEnGris = tipo === 'bloques' && versionPlan >= 2;
+  const ritmoBase = (seg) => (seg.observar || (sinGuiaEnGris && !seg.medir) ? null
+    : conRitmoSesion ? ritmo : seg.ritmo);
 
   function avanzar(t) {
     if (t <= tGuia) return;
@@ -647,7 +651,8 @@ export async function recalcularMetricas(datos) {
     try {
       const [lat, existentes] = await Promise.all([datos.latidosDe(s.id), datos.segmentosDe(s.id)]);
       const latidos = [...lat].sort((a, b) => a.t - b.t);
-      const sesion = { ...s, versionMetricas: VERSION_METRICAS, marcas: s.marcas ?? [] };
+      // sin `marcas` (sesión de antes del botón «Me distraje»): las distracciones quedan null, no 0
+      const sesion = { ...s, versionMetricas: VERSION_METRICAS, marcas: Array.isArray(s.marcas) ? s.marcas : undefined };
       const ultimo = latidos.length ? latidos[latidos.length - 1].t : 0;
       const tFin = Number.isFinite(s.duracion_s) ? Math.max(s.duracion_s, ultimo) : ultimo;
       const rmssdBase = await rmssdLineaBase(datos, s.persona, sesion);

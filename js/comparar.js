@@ -106,7 +106,7 @@ export function curvasRespuesta(sesiones, segmentos) {
       const v = g.curvas.map((c) => c[i]).filter(num);
       return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
     });
-    return { color: g.color, hex: g.hex, curva, n: g.curvas.length };
+    return { color: g.color, hex: g.hex, curva, n: g.curvas.length, pocosDatos: g.curvas.length < 5 };
   }).sort((a, b) => {
     const ia = orden(a.hex), ib = orden(b.hex);
     if (ia >= 0 && ib >= 0) return ia - ib;

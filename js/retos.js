@@ -15,15 +15,18 @@ function aceptadosEn(alineados, desde, hasta) {
 }
 
 // desde: ignora latidos anteriores (para no mezclar la calma con el reto).
-function pulsoDesde(alineados, t, desde) {
+// minLatidos: con menos latidos aceptados en la ventana de 5 s, null.
+function pulsoDesde(alineados, t, desde, minLatidos = 1) {
   let suma = 0, n = 0;
   for (const l of alineados || []) {
     if (!l || !l.aceptado || !(l.rr > 0)) continue;
     const x = tiempo(l);
     if (num(x) && x > t - 5 && x <= t && x >= desde) { suma += 60000 / l.rr; n++; }
   }
-  return n ? suma / n : null;
+  return n && n >= minLatidos ? suma / n : null;
 }
+
+const MIN_LATIDOS_EXTREMO = 3; // un segundo cuenta para el pico o el mínimo solo con ≥ 3 latidos en su ventana
 
 export function pulsoMovil(alineados, t) {
   return pulsoDesde(alineados, t, -Infinity);
@@ -36,7 +39,7 @@ function extremo(alineados, desde, hasta, tipo) {
   // solo latidos del propio intervalo (tr >= desde)
   let mejor = null, seg = null;
   for (let s = Math.ceil(desde); s <= Math.floor(hasta); s++) {
-    const p = pulsoDesde(alineados, s, desde);
+    const p = pulsoDesde(alineados, s, desde, MIN_LATIDOS_EXTREMO);
     if (p === null) continue;
     if (mejor === null || (tipo === 'max' ? p > mejor : p < mejor)) { mejor = p; seg = s; }
   }
