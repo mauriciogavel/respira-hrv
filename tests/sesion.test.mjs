@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { crearSesion, ultimaLineaBase, filaSegmento, filaLatido, columnasSegmentos, columnasLatidos } from '../js/sesion.js';
+import { crearSesion, ultimaLineaBase, filaSegmento, filaLatido, columnasSegmentos, columnasLatidos,
+  reconstruirPlan, reconciliarSesion, reconciliarAbandonadas } from '../js/sesion.js';
 import { crearFiltro, rmssd } from '../js/calc.js';
 import { ESPECTRO, GRIS } from '../js/colores.js';
 
@@ -25,6 +26,9 @@ function datosFalsos(historialRitmo = []) {
       return { actual: h.length ? h[h.length - 1] : null, anterior: h.length > 1 ? h[h.length - 2] : null };
     },
     async guardarMiRitmo(persona, ritmo, fecha) { d.historialRitmo.push({ ritmo, fecha }); },
+    async listarTodas() { return [...d.sesiones.values()].map((x) => structuredClone(x)); },
+    async latidosDe(id) { return d.latidos.filter((l) => l.sesionId === id); },
+    async segmentosDe(id) { return d.segmentos.filter((g) => g.sesionId === id); },
   };
 }
 
@@ -264,10 +268,17 @@ test('guardado: cada 10 s se guardan los latidos nuevos; la sesión queda regist
   assert.equal(ctx.datos.d.guardadasSesion.length, 1);
   assert.equal(ctx.datos.d.guardadasSesion[0].enCurso, true);
   assert.equal(ctx.datos.d.guardadasSesion[0].parcial, true);
-  latirSegunGuia(ctx, 10);
+  latirSegunGuia(ctx, 50);
   await ctx.s.guardando();
-  assert.equal(ctx.datos.d.lotes.length, 2);
-  assert.equal(ctx.datos.d.guardadasSesion.length, 1);
+  assert.equal(ctx.datos.d.lotes.length, 6);
+  // en cada guardado se vuelve a escribir la sesión con lo que va: minutos y coherencias
+  const fotos = ctx.datos.d.guardadasSesion;
+  assert.equal(fotos.length, 6);
+  assert.ok(fotos.every((f) => f.enCurso === true && f.parcial === true));
+  assert.ok(fotos[5].minutos > fotos[0].minutos);
+  assert.ok(Math.abs(fotos[5].minutos - 1) < 0.05, `minutos ${fotos[5].minutos}`);
+  assert.ok(fotos[5].coherenciasPorSegundo.length > 0);
+  assert.equal(fotos[0].coherenciasPorSegundo.length, 0);
   // sin duplicados y en orden
   const guardados = ctx.datos.d.latidos.map((l) => l.t);
   assert.deepEqual(guardados, ctx.s.latidos.slice(0, guardados.length).map((l) => l.t));
@@ -395,4 +406,88 @@ test('filas de exportación de segmentos y latidos', () => {
   assert.equal(l.rr_ms, 900.4);
   assert.equal(l.aceptado, 0);
   assert.equal(l.ritmo, '');
+});
+
+// --- fix round 1 ------------------------------------------------------------
+
+test('reloj: una notificación con varios R-R usa la suma de los R-R, no la hora de llegada', () => {
+  const ctx = nueva();
+  latir(ctx, 1000);                       // t = 1
+  ctx.r.pasar(2.4);                       // llegan juntos dos latidos, 2,4 s después
+  ctx.s.recibir(64, [930, 960]);
+  const [, b, c] = ctx.s.latidos;
+  assert.ok(Math.abs(b.t - 1.93) < 1e-9);
+  assert.ok(Math.abs(c.t - 2.89) < 1e-9);
+  assert.equal(ctx.s.sesion.huecos.length, 0);
+});
+
+test('guardado: recibir() guarda cada 10 s aunque no haya tic (fotogramas en pausa)', async () => {
+  const ctx = nueva();
+  for (let i = 0; i < 25; i++) { ctx.r.pasar(0.9); ctx.s.recibir(66, [900]); }
+  await ctx.s.guardando();
+  assert.equal(ctx.datos.d.lotes.length, 2);
+  assert.ok(ctx.datos.d.latidos.length >= 20);
+});
+
+test('guardarAhora(): guarda latidos y la sesión al momento; después de terminar no escribe', async () => {
+  const ctx = nueva();
+  latirSegunGuia(ctx, 4);
+  await ctx.s.guardarAhora();
+  assert.equal(ctx.datos.d.latidos.length, ctx.s.latidos.length);
+  assert.equal(ctx.datos.d.guardadasSesion.at(-1).enCurso, true);
+  const r = await ctx.s.terminar();
+  const n = ctx.datos.d.guardadasSesion.length;
+  await ctx.s.guardarAhora();
+  assert.equal(ctx.datos.d.guardadasSesion.length, n);
+  assert.equal(ctx.datos.d.sesiones.get(r.sesion.id).enCurso, undefined);
+});
+
+test('reconstruirPlan: el mismo plan que tenía la sesión, con el orden sorteado de los bloques', () => {
+  const casos = [
+    { tipo: 'bloques', colores: [ROJO, AZUL, VERDE], ritmo: 5.5 },
+    { tipo: 'calibracion' },
+    { tipo: 'color', minutos: 15, color: AZUL, ritmo: 6.5 },
+    { tipo: 'linea-base', minutos: 5 },
+  ];
+  for (const config of casos) {
+    const rngRaro = (() => { let k = 0; return () => [0.9, 0.1, 0.5][k++ % 3]; })();
+    const s = crearSesion({ datos: datosFalsos(), persona: 'M', rng: rngRaro, ...config });
+    assert.deepEqual(reconstruirPlan(structuredClone(s.sesion)), s.plan, config.tipo);
+  }
+});
+
+test('abandonada: al abrir la app se completa la sesión en curso con lo guardado', async () => {
+  const datos = datosFalsos();
+  const ctx = nueva({ datos, config: { tipo: 'bloques', colores: [ROJO, AZUL], ritmo: 6 } });
+  latirSegunGuia(ctx, 205);              // bloque 1 completo; luego se cierra la app sin terminar
+  await ctx.s.guardando();
+  const id = ctx.s.sesion.id;
+  assert.equal(datos.d.sesiones.get(id).enCurso, true);
+  assert.equal(datos.d.segmentos.length, 0);
+
+  const n = await reconciliarAbandonadas(datos);
+  assert.equal(n, 1);
+  const s = datos.d.sesiones.get(id);
+  assert.equal(s.enCurso, undefined);
+  assert.equal(s.parcial, true);
+  assert.equal(s.recuperada, true);
+  const ultimoT = datos.d.latidos.at(-1).t;
+  assert.equal(s.minutos, Math.round(ultimoT / 6) / 10);
+  assert.ok(s.minutos > 3.2);
+  assert.ok(s.resumen && s.resumen.parcial === true && s.resumen.pulsoMedio > 50);
+  assert.equal(datos.d.segmentos.length, 1);
+  assert.equal(datos.d.segmentos[0].fin_s, 180);
+  assert.ok(datos.d.segmentos[0].metricas.coherencia > 60);
+
+  assert.equal(await reconciliarAbandonadas(datos), 0); // ya no queda nada en curso
+  assert.equal(datos.d.segmentos.length, 1);
+});
+
+test('reconciliarSesion: sin latidos queda parcial con resumen vacío', () => {
+  const ctx = nueva();
+  const r = reconciliarSesion({ ...structuredClone(ctx.s.sesion), parcial: true, enCurso: true }, [], []);
+  assert.equal(r.sesion.enCurso, undefined);
+  assert.equal(r.sesion.minutos, 0);
+  assert.equal(r.sesion.resumen.pulsoMedio, null);
+  assert.deepEqual(r.segmentos, []);
 });

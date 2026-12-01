@@ -34,7 +34,7 @@ test('CSV: escapa comas, comillas y saltos de línea', () => {
 
 test('columnasHistorial exactas', () => {
   assert.deepEqual(columnasHistorial, ['fecha', 'modo', 'minutos', 'ritmo_guia', 'pulso_medio', 'rmssd_ms',
-    'coherencia_media', 'descartados', 'archivo', 'persona', 'color', 'adaptativo']);
+    'coherencia_media', 'descartados', 'archivo', 'persona', 'color', 'adaptativo', 'parcial']);
 });
 
 test('filaHistorial: redondeos y null a vacío', () => {
@@ -52,6 +52,17 @@ test('filaHistorial: redondeos y null a vacío', () => {
   assert.equal(g.ritmo_guia, '');
   assert.equal(g.color, '');
   assert.equal(g.adaptativo, 0);
+  assert.equal(f.parcial, 0);
+  assert.equal(filaHistorial(ses({ parcial: true }), { parcial: true }).parcial, 1);
+});
+
+test('filaHistorial: fecha en hora local como historial.csv de la Mac', () => {
+  assert.equal(filaHistorial(ses(), {}).fecha, '2026-11-30 08:05');
+  const iso = new Date(2026, 10, 30, 21, 22, 41).toISOString(); // ISO en UTC, como lo guarda la app
+  const f = filaHistorial(ses({ fecha: iso, tipo: 'linea-base' }), {});
+  assert.equal(f.fecha, '2026-11-30 21:22');
+  assert.equal(f.archivo, '2026-11-30_2122_linea-base');
+  assert.equal(filaHistorial(ses({ fecha: 'raro' }), {}).fecha, 'raro');
 });
 
 const rojo = { nombre: 'Rojo', hex: '#ff1f1f' };

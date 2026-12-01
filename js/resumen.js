@@ -21,17 +21,19 @@ export function resumenSesion(sesion, latidos = [], segmentos = []) {
 }
 
 export const columnasHistorial = ['fecha', 'modo', 'minutos', 'ritmo_guia', 'pulso_medio', 'rmssd_ms',
-  'coherencia_media', 'descartados', 'archivo', 'persona', 'color', 'adaptativo'];
+  'coherencia_media', 'descartados', 'archivo', 'persona', 'color', 'adaptativo', 'parcial'];
 
 const redondear = (x, d) => (num(x) ? Number(x.toFixed(d)) : '');
 
 export function filaHistorial(sesion, resumen) {
   const p = (n) => String(n).padStart(2, '0');
   const d = new Date(sesion.fecha);
-  const sello = Number.isNaN(d.getTime()) ? String(sesion.fecha)
-    : `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
+  const valida = !Number.isNaN(d.getTime());
+  const dia = valida ? `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` : '';
+  const sello = valida ? `${dia}_${p(d.getHours())}${p(d.getMinutes())}` : String(sesion.fecha);
   return {
-    fecha: sesion.fecha,
+    // hora local «AAAA-MM-DD HH:MM», como historial.csv de la Mac
+    fecha: valida ? `${dia} ${p(d.getHours())}:${p(d.getMinutes())}` : String(sesion.fecha),
     modo: sesion.tipo,
     minutos: sesion.minutos ?? '',
     ritmo_guia: sesion.ritmo ?? '',
@@ -43,6 +45,7 @@ export function filaHistorial(sesion, resumen) {
     persona: sesion.persona ?? '',
     color: sesion.color ? sesion.color.nombre : '',
     adaptativo: sesion.adaptativo ? 1 : 0,
+    parcial: sesion.parcial ? 1 : 0,
   };
 }
 

@@ -86,6 +86,9 @@ export async function abrirDatos() {
       return r.sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0));
     },
 
+    /** Todas las sesiones, de todas las personas (para completar las que quedaron en curso). */
+    listarTodas: () => todos('sesiones'),
+
     latidosDe: (sesionId) => porSesion('latidos', sesionId),
     segmentosDe: (sesionId) => porSesion('segmentos', sesionId),
 

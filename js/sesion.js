@@ -70,7 +70,6 @@ export function crearSesion({
   let terminada = false;
   let promesaFin = null;
   let cola = Promise.resolve();
-  let registrada = false;
   let errorGuardado = null;
   let resolverFin, rechazarFin;
   const fin = new Promise((ok, mal) => { resolverFin = ok; rechazarFin = mal; });
@@ -138,6 +137,8 @@ export function crearSesion({
     const seg = plan[indiceEn(pared)];
     const g = guia();
     for (const rr of rrLista || []) {
+      // un R-R > 3000 ms no suma (como respiracion.py): ese latido repite el t anterior;
+      // siempre queda rechazado por el filtro, así que los aceptados tienen t estrictamente creciente
       if (rr <= RR_MAX_RELOJ) reloj += rr / 1000;
       const aceptado = filtro(rr);
       const l = {
@@ -148,19 +149,34 @@ export function crearSesion({
       porGuardar.push(l);
       if (aceptado) aceptados.push(l);
     }
+    quizaGuardar(pared); // también aquí: con la pantalla oculta no hay fotogramas
   }
 
-  function guardarPendientes() {
-    if (!porGuardar.length) return cola;
+  /** Foto de la sesión en curso: si la app se cierra, queda con lo que lleva. */
+  function instantanea() {
+    const t = Math.min(tiempo(), duracion);
+    return {
+      ...sesion,
+      coherenciasPorSegundo: sesion.coherenciasPorSegundo.slice(),
+      huecos: sesion.huecos.slice(),
+      cambiosRitmo: sesion.cambiosRitmo.slice(),
+      minutos: Math.round(t / 6) / 10,
+      duracion_s: Math.round(t * 10) / 10,
+      parcial: true,
+      enCurso: true,
+    };
+  }
+
+  /** Guarda los latidos nuevos y vuelve a escribir la sesión en curso. */
+  function volcar() {
+    if (!latidos.length) return cola;
     const lote = porGuardar;
     porGuardar = [];
+    const foto = instantanea();
     cola = cola
       .then(async () => {
-        if (!registrada) {
-          await datos.guardarSesion({ ...sesion, parcial: true, enCurso: true });
-          registrada = true;
-        }
-        await datos.agregarLatidos(sesion.id, lote);
+        await datos.guardarSesion(foto);
+        if (lote.length) await datos.agregarLatidos(sesion.id, lote);
         errorGuardado = null;
       })
       .catch((e) => {
@@ -190,10 +206,18 @@ export function crearSesion({
       const r = adapt.evaluar(s, m.coherencia);
       if (r !== (pendiente ?? ritmoGuia)) pendiente = r === ritmoGuia ? null : r;
     }
-    if (s >= sigGuardado) {
-      sigGuardado = s + GUARDAR_CADA_S;
-      guardarPendientes();
-    }
+    quizaGuardar(pared);
+  }
+
+  function quizaGuardar(pared) {
+    if (terminada || pared < sigGuardado) return;
+    sigGuardado = Math.floor(pared) + GUARDAR_CADA_S;
+    volcar();
+  }
+
+  /** Guardar ya (al ocultar o cerrar la página). No hace nada si la sesión terminó. */
+  function guardarAhora() {
+    return terminada ? cola : volcar();
   }
 
   /** Llamar a menudo (cada fotograma y con un temporizador): avanza la guía, mide y termina sola. */
@@ -216,7 +240,7 @@ export function crearSesion({
     if (esAdaptativa) sesion.ritmoFinal = ritmoGuia ?? ritmo;
     if (!latidos.length) return { guardada: false, sesion, segmentos: [], calibracion: null };
 
-    await guardarPendientes();
+    await volcar();
     if (porGuardar.length) throw errorGuardado || new Error('No se pudieron guardar los latidos');
 
     const segmentos = plan
@@ -312,8 +336,60 @@ export function crearSesion({
     curva,
     terminar,
     guardando: () => cola,
+    guardarAhora,
     get terminada() { return terminada; },
   };
+}
+
+// --- sesiones abandonadas ---------------------------------------------------------
+
+/** Vuelve a armar el plan de una sesión guardada (los bloques ya traen el orden sorteado). */
+export function reconstruirPlan(s) {
+  if (s.tipo === 'bloques') {
+    const sinCambiarOrden = () => 0.999999; // el sorteo de planSesion deja la lista igual
+    return planSesion('bloques', { colores: s.colores, ritmo: s.ritmo }, sinCambiarOrden);
+  }
+  if (s.tipo === 'color') return planSesion('color', { minutos: s.minutosPlan, color: s.color, ritmo: s.ritmo });
+  return planSesion(s.tipo, { minutos: s.minutosPlan });
+}
+
+/**
+ * Completa una sesión que quedó «en curso» (la app se cerró): minutos hasta el último latido,
+ * métricas de los segmentos que alcanzaron a terminar y resumen. Queda parcial.
+ */
+export function reconciliarSesion(s, latidos = [], segmentosExistentes = []) {
+  const lat = [...latidos].sort((a, b) => a.t - b.t);
+  const tFin = lat.length ? lat[lat.length - 1].t : 0;
+  const ya = new Set(segmentosExistentes.map((g) => g.inicio_s));
+  const segmentos = reconstruirPlan(s)
+    .filter((g) => g.medir && g.fin_s <= tFin + 1e-6 && !ya.has(g.inicio_s))
+    .map((g) => ({ sesionId: s.id, ...g, metricas: metricasSegmento(lat, g) }));
+  const todos = [...segmentosExistentes, ...segmentos];
+  const sesion = {
+    ...s, parcial: true, recuperada: true,
+    minutos: Math.round(tFin / 6) / 10, duracion_s: Math.round(tFin * 10) / 10,
+  };
+  delete sesion.enCurso;
+  if (s.tipo === 'calibracion') {
+    const resultados = todos.filter((g) => g.ritmo !== null).map((g) => ({
+      ritmo: g.ritmo, coherencia: g.metricas.coherencia, amplitud: g.metricas.amplitud,
+    }));
+    sesion.calibracion = { resultados, elegido: null, guardado: false, anterior: null, coincide: null };
+  }
+  sesion.resumen = resumenSesion(sesion, lat, todos);
+  return { sesion, segmentos };
+}
+
+/** Al abrir la app: completa todas las sesiones que quedaron en curso. Devuelve cuántas. */
+export async function reconciliarAbandonadas(datos) {
+  const enCurso = (await datos.listarTodas()).filter((s) => s.enCurso);
+  for (const s of enCurso) {
+    const [lat, segs] = await Promise.all([datos.latidosDe(s.id), datos.segmentosDe(s.id)]);
+    const r = reconciliarSesion(s, lat, segs);
+    if (r.segmentos.length) await datos.guardarSegmentos(r.segmentos);
+    await datos.guardarSesion(r.sesion);
+  }
+  return enCurso.length;
 }
 
 /** La línea base completa más reciente (las sesiones vienen de la más nueva a la más vieja). */
