@@ -175,7 +175,15 @@
 
     <!-- Comparar -->
     <section id="p-comparar" class="pantalla" hidden>
-      <h2 class="titulo-seccion">Comparar colores</h2>
+      <h2 class="titulo-seccion">Comparar</h2>
+      <div class="chips" id="cmp-pestanas" role="radiogroup" aria-label="Qué comparar">
+        <button type="button" class="chip" data-pestana="colores">Colores</button>
+        <button type="button" class="chip" data-pestana="recuperacion">Recuperación</button>
+        <button type="button" class="chip" data-pestana="interocepcion">Interocepción</button>
+      </div>
+      <div id="cmp-colores">
+      <div class="chips" id="cmp-medida" role="radiogroup" aria-label="Qué medida"></div>
+      <p class="nota" id="cmp-explica"></p>
       <div class="chips" id="cmp-fuente" role="radiogroup" aria-label="Qué sesiones">
         <button type="button" class="chip" data-fuente="entre">Entre sesiones</button>
         <button type="button" class="chip" data-fuente="dentro">Dentro de sesiones</button>
@@ -185,8 +193,9 @@
         <input type="checkbox" id="cmp-adaptativas">
         <span class="interruptor-texto">Incluir sesiones con ritmo adaptativo</span>
       </label>
+      </div>
       <div id="cmp-lista"></div>
-      <p class="nota">Unos colores se ven más brillantes que otros; eso también puede influir.</p>
+      <p class="nota" id="cmp-nota-brillo">Unos colores se ven más brillantes que otros; eso también puede influir.</p>
     </section>
 
     <!-- Ajustes -->
