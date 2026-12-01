@@ -1,0 +1,92 @@
+import { rmssd, coherencia, amplitudPorCiclo } from './calc.js';
+import { ESPECTRO, GRIS } from './colores.js';
+
+const BLANCO = ESPECTRO[0];
+const ASENTAMIENTO_S = 30;
+
+/** Fase de la guía de respiración (misma fórmula que respiracion.py). */
+export function faseGuia(t_s, ritmo, fracInhalar = 0.5) {
+  const periodo = 60 / ritmo;
+  const x = (((t_s % periodo) + periodo) % periodo) / periodo;
+  if (x < fracInhalar) {
+    const p = x / fracInhalar;
+    return { fase: 'Inhala', apertura: (1 - Math.cos(Math.PI * p)) / 2, falta_s: (fracInhalar - x) * periodo };
+  }
+  const p = (x - fracInhalar) / (1 - fracInhalar);
+  return { fase: 'Exhala', apertura: (1 + Math.cos(Math.PI * p)) / 2, falta_s: (1 - x) * periodo };
+}
+
+const etiquetaRitmo = (r) => `${String(r).replace('.', ',')} /min`;
+
+function seg(inicio_s, dur, ritmo, color, etiqueta, medir) {
+  return { inicio_s, fin_s: inicio_s + dur, ritmo, color, etiqueta, medir };
+}
+
+function sortear(lista, rng) {
+  const a = lista.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/** Arma los segmentos de una sesión. */
+export function planSesion(tipo, opts = {}, rng = Math.random) {
+  if (tipo === 'linea-base') {
+    return [seg(0, opts.minutos * 60, null, BLANCO, 'Respira normal', true)];
+  }
+  if (tipo === 'calibracion') {
+    const out = [];
+    let t = 0;
+    [6.5, 6, 5.5, 5, 4.5].forEach((r, i) => {
+      if (i) { out.push(seg(t, 30, null, BLANCO, 'Libre', false)); t += 30; }
+      out.push(seg(t, 120, r, BLANCO, etiquetaRitmo(r), true));
+      t += 120;
+    });
+    return out;
+  }
+  if (tipo === 'color') {
+    return [seg(0, opts.minutos * 60, opts.ritmo, opts.color, opts.color.nombre, true)];
+  }
+  if (tipo === 'bloques') {
+    const { colores, ritmo } = opts;
+    if (!Array.isArray(colores) || colores.length < 2 || colores.length > 4) {
+      throw new Error('Los bloques necesitan de 2 a 4 colores');
+    }
+    const out = [];
+    let t = 0;
+    sortear(colores, rng).forEach((c, i) => {
+      if (i) { out.push(seg(t, 60, null, GRIS, 'Pausa', false)); t += 60; }
+      out.push(seg(t, 180, ritmo, c, c.nombre, true));
+      t += 180;
+    });
+    return out;
+  }
+  throw new Error(`Tipo de sesión desconocido: ${tipo}`);
+}
+
+/** Métricas de un segmento con sus propios latidos, sin los primeros 30 s. */
+export function metricasSegmento(latidos, seg) {
+  const sel = latidos.filter((l) => l.aceptado && l.t >= seg.inicio_s + ASENTAMIENTO_S && l.t < seg.fin_s);
+  if (!sel.length) return { pulso: null, rmssd: null, coherencia: null, amplitud: null, n: 0 };
+  const rr = sel.map((l) => l.rr);
+  const coh = coherencia(sel.map((l) => l.t), rr);
+  return {
+    pulso: rr.reduce((s, r) => s + 60000 / r, 0) / rr.length,
+    rmssd: rmssd(rr),
+    coherencia: coh ? coh.pct : null,
+    amplitud: seg.ritmo ? amplitudPorCiclo(sel, 60 / seg.ritmo) : null,
+    n: sel.length,
+  };
+}
+
+/** Mayor coherencia; si hay empate a ±5, la mayor amplitud. Sin datos: 6. */
+export function elegirRitmo(resultados) {
+  const v = resultados.filter((r) => r.coherencia !== null && r.coherencia !== undefined);
+  if (!v.length) return 6;
+  const mejor = Math.max(...v.map((r) => r.coherencia));
+  const finalistas = v.filter((r) => mejor - r.coherencia <= 5);
+  const amp = (r) => (r.amplitud === null || r.amplitud === undefined ? -Infinity : r.amplitud);
+  return finalistas.reduce((a, b) => (amp(b) > amp(a) ? b : a)).ritmo;
+}
