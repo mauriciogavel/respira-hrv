@@ -9,10 +9,28 @@ import { columnasHistorial, filaHistorial, aCSV, resumenSesion } from './resumen
 import { crearDatosMemoria, datosDeSesion } from './datos-memoria.js';
 import { crearPantallaSesion } from './pantalla-sesion.js';
 import { crearPantallaComparar } from './pantalla-comparar.js';
+import { prepararAudio } from './sonido.js';
 import { $, fmtNum, fmtFecha, esc } from './util.js';
 
 export const AVISO = 'Esta app es una herramienta de bienestar y relajación. No diagnostica ni trata enfermedades. '
   + 'Si tienes una condición del corazón, consulta a tu médico antes de usarla.';
+
+// Advertencias antes de una recuperación: siempre la de «Todos» y, además, la del reto.
+export const ADVERTENCIA_TODOS = 'No lo hagas si te sientes mal. Detente si sientes mareo, dolor en el pecho o falta de aire.';
+export const ADVERTENCIAS_RETO = {
+  calculo: [],
+  frio: [
+    'Puede bajar mucho el pulso. Evítalo si te desmayas con facilidad o tienes alteraciones del ritmo cardíaco.',
+    'Ten a mano una toalla mojada en agua con hielo.',
+  ],
+  inmersion: [
+    'Nunca lo hagas solo. No lo hagas si tienes una enfermedad del corazón, presión alta no controlada, embarazo o marcapasos. '
+    + 'Entra despacio y controla la respiración. Sal si sientes mareo, dolor en el pecho o entumecimiento fuerte. '
+    + 'La app no vigila tu seguridad. Que se pierda la señal en el agua es normal.',
+  ],
+};
+const TIPOS = ['linea-base', 'calibracion', 'color', 'bloques', 'interocepcion', 'recuperacion'];
+const RETOS = ['calculo', 'frio', 'inmersion'];
 
 const RUTAS = ['inicio', 'sesion', 'fin', 'comparar', 'ajustes'];
 const PERSONA_POR_DEFECTO = 'Mauro';
@@ -41,6 +59,10 @@ const eleccion = {
   color: ESPECTRO[0],
   adaptativo: false,
   colores: [],
+  fondo: null,            // interocepción: color de fondo (null = oscuro)
+  reto: 'calculo',        // recuperación
+  guiada: false,
+  colorGuia: ESPECTRO[0], // recuperación guiada
 };
 
 // ---------------------------------------------------------------- utilidades locales
@@ -158,11 +180,19 @@ function crearPaleta(contenedor, { multiple = false, max = 4, alCambiar }) {
 
 let paletaColor;
 let paletaBloques;
+let paletaFondo;
+let paletaGuia;
 
 function pintarEleccion() {
   document.querySelectorAll('.tipo').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.tipo === eleccion.tipo)));
   $('op-color').hidden = eleccion.tipo !== 'color';
   $('op-bloques').hidden = eleccion.tipo !== 'bloques';
+  $('op-interocepcion').hidden = eleccion.tipo !== 'interocepcion';
+  $('op-recuperacion').hidden = eleccion.tipo !== 'recuperacion';
+  $('chip-fondo-oscuro').setAttribute('aria-checked', String(!eleccion.fondo));
+  document.querySelectorAll('#op-retos .chip').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.reto === eleccion.reto)));
+  $('op-guiada').checked = eleccion.guiada;
+  $('op-guia-color').hidden = !eleccion.guiada;
   document.querySelectorAll('#op-minutos .chip').forEach((b) => b.setAttribute('aria-checked', String(Number(b.dataset.min) === eleccion.minutos)));
   $('op-adaptativo').checked = eleccion.adaptativo;
   const n = eleccion.colores.length;
@@ -269,6 +299,24 @@ function avisoInicio(texto) {
   p.hidden = false;
 }
 
+/** Velo con las advertencias del reto; `alAceptar` se llama solo con «Entiendo, empezar». */
+function pedirAdvertencia(reto, alAceptar) {
+  const velo = $('aviso-reto');
+  const cont = $('aviso-reto-texto');
+  cont.innerHTML = '';
+  for (const texto of [ADVERTENCIA_TODOS, ...(ADVERTENCIAS_RETO[reto] || [])]) {
+    const p = document.createElement('p');
+    p.className = 'aviso-texto';
+    p.textContent = texto;
+    cont.appendChild(p);
+  }
+  const cerrar = () => { velo.hidden = true; };
+  $('btn-reto-volver').onclick = cerrar;
+  $('btn-reto-ok').onclick = () => { cerrar(); alAceptar(); };
+  velo.hidden = false;
+  $('btn-reto-ok').focus();
+}
+
 function empezar() {
   if (app.motor) { location.hash = '#sesion'; return; }
   if (!app.demo && !app.banda) {
@@ -279,6 +327,13 @@ function empezar() {
     avisoInicio('Escoge de 2 a 4 colores.');
     return;
   }
+  prepararAudio(); // dentro del toque: así los pitidos suenan después
+  if (eleccion.tipo === 'recuperacion') pedirAdvertencia(eleccion.reto, lanzarSesion);
+  else lanzarSesion();
+}
+
+function lanzarSesion() {
+  if (app.motor) { location.hash = '#sesion'; return; }
   if (app.demo && !app.datosDemo) app.datosDemo = crearDatosMemoria();
   const datos = datosDeSesion(app.demo, app.datos, app.datosDemo);
   let motor;
@@ -286,8 +341,11 @@ function empezar() {
     motor = crearSesion({
       tipo: eleccion.tipo,
       minutos: eleccion.tipo === 'linea-base' ? 5 : eleccion.minutos,
-      color: eleccion.color,
+      color: eleccion.tipo === 'interocepcion' ? eleccion.fondo
+        : eleccion.tipo === 'recuperacion' ? (eleccion.guiada ? eleccion.colorGuia : null) : eleccion.color,
       colores: eleccion.colores,
+      reto: eleccion.tipo === 'recuperacion' ? eleccion.reto : null,
+      guiada: eleccion.tipo === 'recuperacion' && eleccion.guiada,
       ritmo: ritmoSesion(),
       adaptativo: eleccion.tipo === 'color' && eleccion.adaptativo,
       persona: app.persona,
@@ -341,7 +399,11 @@ function intentoSalir() {
 function prepararInicio() {
   const guardada = leerLocal('eleccion');
   if (guardada && typeof guardada === 'object') {
-    if (['linea-base', 'calibracion', 'color', 'bloques'].includes(guardada.tipo)) eleccion.tipo = guardada.tipo;
+    if (TIPOS.includes(guardada.tipo)) eleccion.tipo = guardada.tipo;
+    if (RETOS.includes(guardada.reto)) eleccion.reto = guardada.reto;
+    eleccion.guiada = guardada.guiada === true;
+    if (guardada.fondo?.hex) eleccion.fondo = colorDeHex(guardada.fondo.hex);
+    if (guardada.colorGuia?.hex) eleccion.colorGuia = colorDeHex(guardada.colorGuia.hex);
     if ([5, 10, 15].includes(guardada.minutos)) eleccion.minutos = guardada.minutos;
     if (guardada.color?.hex) eleccion.color = colorDeHex(guardada.color.hex);
     if (Array.isArray(guardada.colores)) eleccion.colores = guardada.colores.filter((c) => c?.hex).slice(0, 4).map((c) => colorDeHex(c.hex));
@@ -351,9 +413,16 @@ function prepararInicio() {
     b.setAttribute('role', 'radio');
     b.addEventListener('click', () => { eleccion.minutos = Number(b.dataset.min); pintarEleccion(); });
   });
+  document.querySelectorAll('#op-retos .chip').forEach((b) => b.addEventListener('click', () => { eleccion.reto = b.dataset.reto; pintarEleccion(); }));
+  $('op-guiada').addEventListener('change', (e) => { eleccion.guiada = e.target.checked; pintarEleccion(); });
+  $('chip-fondo-oscuro').addEventListener('click', () => { eleccion.fondo = null; paletaFondo.poner([]); pintarEleccion(); });
   $('op-adaptativo').addEventListener('change', (e) => { eleccion.adaptativo = e.target.checked; pintarEleccion(); });
   paletaColor = crearPaleta($('paleta-color'), { alCambiar: (c) => { eleccion.color = c; pintarEleccion(); } });
   paletaBloques = crearPaleta($('paleta-bloques'), { multiple: true, alCambiar: (l) => { eleccion.colores = l; pintarEleccion(); } });
+  paletaFondo = crearPaleta($('paleta-fondo'), { alCambiar: (c) => { eleccion.fondo = c; pintarEleccion(); } });
+  paletaGuia = crearPaleta($('paleta-guia'), { alCambiar: (c) => { eleccion.colorGuia = c; pintarEleccion(); } });
+  paletaFondo.poner(eleccion.fondo ? [eleccion.fondo] : []);
+  paletaGuia.poner(eleccion.colorGuia);
   paletaColor.poner(eleccion.color);
   paletaBloques.poner(eleccion.colores);
   $('btn-conectar').addEventListener('click', conectar);

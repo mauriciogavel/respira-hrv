@@ -1,12 +1,21 @@
 // Pantallas Sesión (círculo de la guía y curva del pulso) y Fin de sesión.
 import { ultimaLineaBase } from './sesion.js';
 import { $, fmtNum, fmtEntero, fmtFecha, fmtReloj, esc, rgbDeHex, NOMBRES_TIPO } from './util.js';
+import { pitido, prepararAudio } from './sonido.js';
 
 const TRANSICION_COLOR_MS = 1500;   // cambio de color siempre suave (≥ 1 s)
 const VEL_MAX_APERTURA = 0.6;       // por segundo: evita saltos de tamaño
 const APERTURA_QUIETA = 0.35;       // círculo quieto cuando no hay guía
 const RITMOS_CALIBRACION = [6.5, 6, 5.5, 5, 4.5];
 const VENTANA_CONFIRMAR_MS = 4000;
+const AVISO_COHERENCIA_MS = 4000;   // cuánto dura «¡Coherencia alta a los M:SS!»
+const RECORDATORIO_AGUA_S = 900;    // a los 15 min en el agua: «¿Ya saliste?»
+const REPETIR_RECORDATORIO_MS = 30000;
+// segmentos en los que «Me distraje» no tiene sentido (o estorba)
+const SIN_DISTRAJE = ['reto', 'entrar', 'agua', 'prep', 'tanda', 'pregunta', 'aviso'];
+// segmentos en los que el círculo se cambia por texto
+const SEGUNDOS_QUITALO = 8;         // «Quítalo» se ve al empezar la recuperación del frío
+const SIN_CIRCULO = ['reto', 'entrar', 'agua'];
 
 export function crearPantallaSesion(app) {
   const lienzo = $('lienzo-circulo');
@@ -23,6 +32,12 @@ export function crearPantallaSesion(app) {
   let confirmarHasta = 0;
   let anchoBarra = null;
   let temporizadorConfirmar = null;
+  let segVisto = null;            // segmento del cuadro anterior, para detectar los cambios
+  let numeroResta = null;         // N del cálculo mental, fijo durante el reto
+  let cohAvisada = null;          // segmento en el que ya se avisó la coherencia alta
+  let avisoHasta = 0;
+  let ultimoRecordatorio = 0;
+  let temporizadorDistraje = null;
 
   // ------------------------------------------------------------ pantalla encendida
   async function pedirWakeLock() {
@@ -177,6 +192,9 @@ export function crearPantallaSesion(app) {
       return `Calibración · ${Math.max(1, n)} de 5`;
     }
     if (s.tipo === 'color') return s.color.nombre + (s.adaptativo ? ' · adaptativo' : '');
+    if (s.tipo === 'interocepcion') return 'Interocepción';
+    if (s.tipo === 'recuperacion') return `Recuperación · ${e.segmento.etiqueta}`;
+    if (e.segmento.observar || (e.enPausa && e.segmento.etiqueta === 'Prepárate')) return e.segmento.etiqueta;
     if (e.enPausa) return `Pausa · ${e.bloque.faltan === 1 ? 'falta 1 bloque' : `faltan ${e.bloque.faltan} bloques`}`;
     return `Bloque ${e.bloque.actual} de ${e.bloque.total} · ${e.segmento.color.nombre}`;
   }
@@ -186,49 +204,166 @@ export function crearPantallaSesion(app) {
     if (el.textContent !== texto) el.textContent = texto;
   }
 
+  /** Lo que pasa al entrar en un segmento nuevo: pitidos y preparar los controles. */
+  function alCambiarSegmento(previo, nuevo) {
+    const suena = (g) => g && (g.clase === 'tanda' || (g.clase === 'reto' && g.reto === 'frio'));
+    if (suena(previo)) pitido(2);
+    if (suena(nuevo)) pitido(1);
+    if (nuevo.clase === 'reto' && nuevo.reto === 'calculo') numeroResta = 900 + Math.floor(Math.random() * 100);
+    if (nuevo.clase === 'agua') ultimoRecordatorio = 0;
+    if (nuevo.clase === 'pregunta') {
+      $('ses-contado').value = '';
+      $('ses-confianza').value = '5';
+      $('ses-confianza-valor').textContent = '5';
+      $('btn-siguiente').disabled = true;
+      try { $('ses-contado').focus(); } catch { /* sin foco */ }
+    }
+  }
+
+  function mostrarSi(id, cond) {
+    const el = $(id);
+    if (el.hidden === cond) el.hidden = !cond;
+  }
+
+  /** Fondo de la pantalla en interocepción: el color elegido (oscuro por omisión). */
+  function pintarFondo(hex) {
+    const [r, g, b] = rgbDeHex(hex);
+    const claro = (0.299 * r + 0.587 * g + 0.114 * b) > 150;
+    document.body.style.backgroundColor = hex;
+    document.body.style.color = claro ? '#0e1a1f' : '';
+    // con fondo claro, los textos suaves y el botón Terminar deben seguir leyéndose
+    document.body.style.setProperty('--tenue', claro ? '#2b4047' : '#9db1b8');
+    document.body.style.setProperty('--peligro', claro ? '#a1261a' : '#ff9b8f');
+  }
+  function quitarFondo() {
+    document.body.style.backgroundColor = '';
+    document.body.style.color = '';
+    document.body.style.removeProperty('--tenue');
+    document.body.style.removeProperty('--peligro');
+  }
+
   function actualizarTextos() {
     const m = app.motor;
     if (!m) return;
     const e = m.estado();
     const g = m.guia();
+    const seg = e.segmento;
+    const clase = seg.clase;
+    const tipo = m.sesion.tipo;
+    const esInter = tipo === 'interocepcion';
+    const ahoraMs = Date.now();
+
+    if (seg !== segVisto) {
+      const previo = segVisto;
+      segVisto = seg;
+      if (e.iniciada) alCambiarSegmento(previo, seg);
+    }
+
+    // coherencia alta: se avisa una vez por segmento, durante 4 s
+    if (e.coherenciaAlta !== null && cohAvisada !== seg) {
+      cohAvisada = seg;
+      avisoHasta = ahoraMs + AVISO_COHERENCIA_MS;
+      poner('ses-aviso', `¡Coherencia alta a los ${fmtReloj(e.coherenciaAlta)}!`);
+    }
+    mostrarSi('ses-aviso', ahoraMs < avisoHasta);
+
     poner('ses-etiqueta', etiquetaSesion(m, e));
-    poner('ses-tiempo', fmtReloj(e.restante));
+    // reloj: sin cifras de tiempo en interocepción; con un segmento abierto, cronómetro desde su inicio
+    mostrarSi('ses-tiempo', !esInter);
+    if (e.restante !== null) poner('ses-tiempo', fmtReloj(e.restante));
+    else if (seg.abierto) poner('ses-tiempo', fmtReloj(e.t - seg.inicio_s));
+    else poner('ses-tiempo', fmtReloj(seg.fin_s - e.t));
+
+    // qué se ve
+    const textoGrande = SIN_CIRCULO.includes(clase);
+    mostrarSi('ses-circulo', !esInter && !textoGrande);
+    mostrarSi('ses-metricas', !esInter);
+    mostrarSi('ses-curva', !esInter);
+    mostrarSi('ses-pregunta', e.iniciada && clase === 'pregunta');
+    mostrarSi('btn-entre', clase === 'entrar');
+    mostrarSi('btn-sali', clase === 'agua');
+    mostrarSi('btn-distraje', e.iniciada && !esInter && !SIN_DISTRAJE.includes(clase));
+    if (esInter) pintarFondo(seg.color.hex);
 
     let fase;
     let sub = '';
+    let subGrande = false;
     if (!e.iniciada) {
       fase = 'Esperando latidos…';
       sub = 'Ponte la banda y quédate quieto.';
+    } else if (clase === 'prep') {
+      fase = 'Prepárate';
+      sub = 'Siéntate quieto, sin tocarte el pulso. Cuenta los latidos que sientas desde la señal de empezar hasta la de parar. Si no sientes nada, no adivines.';
+    } else if (clase === 'tanda') {
+      fase = 'Cuenta…';
+    } else if (clase === 'pregunta') {
+      fase = 'Tanda terminada';
+    } else if (clase === 'aviso') {
+      fase = seg.etiqueta;
+    } else if (clase === 'reto' && seg.reto === 'calculo') {
+      fase = `Resta de 7 en 7 desde ${numeroResta}, en voz alta y rápido`;
+      sub = fmtReloj(seg.fin_s - e.t);
+      subGrande = true;
+    } else if (clase === 'reto' && seg.reto === 'frio') {
+      fase = 'Pon el frío en tu cara';
+      sub = fmtReloj(seg.fin_s - e.t);
+      subGrande = true;
+    } else if (clase === 'recuperacion' && m.sesion.reto === 'frio' && e.t - seg.inicio_s < SEGUNDOS_QUITALO) {
+      fase = 'Quítalo';                    // suena el pitido doble al terminar el reto
+      sub = 'Respira normal';
+    } else if (clase === 'entrar') {
+      fase = 'Entra al agua';
+      sub = 'Entra despacio y controla la respiración. Toca «Entré» cuando estés dentro.';
+    } else if (clase === 'agua') {
+      fase = 'En el agua';
+      sub = fmtReloj(e.t - seg.inicio_s);
+      subGrande = true;
     } else if (!g) {
-      fase = m.sesion.tipo === 'linea-base' ? 'Respira normal' : 'Respira libre';
-      if (m.sesion.tipo === 'calibracion') sub = `Siguiente ritmo en ${fmtReloj(e.segmento.fin_s - e.t)}`;
+      if (tipo === 'bloques' && !seg.medir) fase = seg.etiqueta;   // Prepárate, Pausa, Observa el color
+      else if (clase === 'calma') fase = 'Calma';
+      else if (clase === 'recuperacion') fase = 'Recuperación';
+      else fase = tipo === 'linea-base' ? 'Respira normal' : 'Respira libre';
+      if (clase === 'calma' || clase === 'recuperacion') sub = 'Respira libre, tranquilo';
+      if (tipo === 'calibracion') sub = `Siguiente ritmo en ${fmtReloj(seg.fin_s - e.t)}`;
     } else if (e.enPausa) {
-      fase = 'Pausa';
+      fase = seg.etiqueta;                 // Prepárate o Pausa
       sub = `${g.fase} ${Math.ceil(g.falta_s)}`;
     } else {
       fase = `${g.fase} ${Math.ceil(g.falta_s)}`;
-      sub = m.sesion.tipo === 'calibracion' ? `Ritmo ${fmtNum(g.ritmo)} /min` : '';
+      sub = tipo === 'calibracion' ? `Ritmo ${fmtNum(g.ritmo)} /min` : '';
     }
     poner('ses-fase', fase);
+    $('ses-fase').classList.toggle('reto', clase === 'reto');
     poner('ses-subfase', sub);
+    $('ses-subfase').classList.toggle('grande', subGrande);
 
-    poner('m-pulso', e.pulso ? String(e.pulso) : '—');
-    poner('m-rmssd', fmtEntero(e.rmssd));
-    poner('m-coh', fmtEntero(e.coherencia));
-    poner('m-nivel', e.nivel ? `· ${e.nivel}` : '');
-    // solo cuando cambia: reasignarla reinicia la transición CSS y la barra se queda atrás
-    const ancho = `${e.coherencia === null ? 0 : Math.round(Math.max(0, Math.min(100, e.coherencia)))}%`;
-    if (ancho !== anchoBarra) { anchoBarra = ancho; $('m-coh-barra').style.width = ancho; }
-    poner('m-ritmo', e.ritmo === null ? '—' : fmtNum(e.ritmo));
-    if (m.sesion.tipo === 'bloques') {
-      poner('m-extra-rotulo', 'Faltan');
-      poner('m-extra', String(e.bloque.faltan));
-      poner('m-extra-unidad', e.bloque.faltan === 1 ? 'bloque' : 'bloques');
-    } else {
-      const cs = m.sesion.coherenciasPorSegundo;
-      poner('m-extra-rotulo', 'Tiempo en alta');
-      poner('m-extra', cs.length ? fmtEntero(100 * cs.filter((c) => c >= 70).length / cs.length) : '—');
-      poner('m-extra-unidad', '%');
+    // 15 minutos en el agua: aviso visible y tres pitidos cada 30 s hasta tocar «Salí»
+    const largoAgua = clase === 'agua' && e.t - seg.inicio_s >= RECORDATORIO_AGUA_S;
+    mostrarSi('ses-recordatorio', largoAgua);
+    if (largoAgua && ahoraMs - ultimoRecordatorio >= REPETIR_RECORDATORIO_MS) {
+      ultimoRecordatorio = ahoraMs;
+      pitido(3);
+    }
+
+    if (!esInter) {
+      poner('m-pulso', e.pulso ? String(e.pulso) : '—');
+      poner('m-rmssd', fmtEntero(e.rmssd));
+      poner('m-coh', fmtEntero(e.coherencia));
+      poner('m-nivel', e.nivel ? `· ${e.nivel}` : '');
+      // solo cuando cambia: reasignarla reinicia la transición CSS y la barra se queda atrás
+      const ancho = `${e.coherencia === null ? 0 : Math.round(Math.max(0, Math.min(100, e.coherencia)))}%`;
+      if (ancho !== anchoBarra) { anchoBarra = ancho; $('m-coh-barra').style.width = ancho; }
+      poner('m-ritmo', e.ritmo === null ? '—' : fmtNum(e.ritmo));
+      if (tipo === 'bloques') {
+        poner('m-extra-rotulo', 'Faltan');
+        poner('m-extra', String(e.bloque.faltan));
+        poner('m-extra-unidad', e.bloque.faltan === 1 ? 'bloque' : 'bloques');
+      } else {
+        const cs = m.sesion.coherenciasPorSegundo;
+        poner('m-extra-rotulo', 'Tiempo en alta');
+        poner('m-extra', cs.length ? fmtEntero(100 * cs.filter((c) => c >= 70).length / cs.length) : '—');
+        poner('m-extra-unidad', '%');
+      }
     }
     actualizarBanda(e);
   }
@@ -245,6 +380,31 @@ export function crearPantallaSesion(app) {
   $('btn-reconectar').addEventListener('click', () => {
     $('btn-reconectar').hidden = true;
     app.banda?.reconectar().catch(() => {});
+  });
+
+  // ------------------------------------------------------------ botones de la sesión
+  const btnDistraje = $('btn-distraje');
+  btnDistraje.addEventListener('click', () => {
+    app.motor?.marcarDistraccion();
+    try { navigator.vibrate?.(40); } catch { /* sin vibración */ }
+    btnDistraje.textContent = 'Anotado';
+    clearTimeout(temporizadorDistraje);
+    temporizadorDistraje = setTimeout(() => { btnDistraje.textContent = 'Me distraje'; }, 1200);
+  });
+  $('btn-entre').addEventListener('click', () => { app.motor?.cerrarAbierto(); actualizarTextos(); });
+  $('btn-sali').addEventListener('click', () => { app.motor?.cerrarAbierto(); actualizarTextos(); });
+
+  // pregunta de la interocepción: «Siguiente» solo con un número entero ≥ 0
+  const campoContado = $('ses-contado');
+  const contadoValido = () => /^\d+$/.test(campoContado.value.trim());
+  campoContado.addEventListener('input', () => { $('btn-siguiente').disabled = !contadoValido(); });
+  $('ses-confianza').addEventListener('input', (ev) => { $('ses-confianza-valor').textContent = ev.target.value; });
+  $('ses-pregunta').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    if (!contadoValido()) return;
+    const confianza = Math.max(0, Math.min(10, Math.round(Number($('ses-confianza').value))));
+    const ok = app.motor?.responderTanda({ contado: Number.parseInt(campoContado.value.trim(), 10), confianza });
+    if (ok) { $('btn-siguiente').disabled = true; actualizarTextos(); }
   });
 
   // ------------------------------------------------------------ terminar (dos toques)
@@ -282,6 +442,12 @@ export function crearPantallaSesion(app) {
     if (activo) return;
     activo = true;
     reiniciarBoton();
+    segVisto = null;
+    numeroResta = null;
+    cohAvisada = null;
+    avisoHasta = 0;
+    ultimoRecordatorio = 0;
+    prepararAudio();
     aperturaVis = APERTURA_QUIETA;
     alfa = 0;
     anchoBarra = null;
@@ -302,6 +468,11 @@ export function crearPantallaSesion(app) {
     clearInterval(intervalo);
     intervalo = null;
     clearTimeout(temporizadorConfirmar);
+    clearTimeout(temporizadorDistraje);
+    quitarFondo();
+    segVisto = null;
+    for (const id of ['ses-aviso', 'ses-recordatorio', 'ses-pregunta', 'btn-entre', 'btn-sali', 'btn-distraje']) $(id).hidden = true;
+    btnDistraje.textContent = 'Me distraje';
     soltarWakeLock();
   }
 

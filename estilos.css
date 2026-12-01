@@ -162,6 +162,20 @@ main { max-width: 480px; margin: 0 auto; padding: 0 16px; }
 .curva { padding-bottom: 10px; }
 .curva canvas { height: 110px; }
 
+/* Sesión: retos, interocepción y «Me distraje» */
+.ses-subfase { overflow-wrap: anywhere; }
+.ses-subfase.grande { font-size: 3rem; font-weight: 700; color: var(--texto); font-variant-numeric: tabular-nums; }
+.ses-fase.reto { font-size: 1.9rem; }
+.ses-aviso { margin: 0; padding: 10px 14px; border-radius: var(--radio); background: var(--superficie); border: 1px solid var(--acento); color: var(--acento); font-weight: 600; text-align: center; }
+.ses-alerta { border-color: #ffd59a; color: #ffd59a; }
+.ses-pregunta { --tenue: #9db1b8; color: var(--texto); display: flex; flex-direction: column; gap: 8px; }
+.ses-pregunta .campo { font-size: 1.6rem; text-align: center; }
+.ses-pregunta input[type="range"] { width: 100%; min-height: 40px; accent-color: var(--acento); }
+.ses-escala { display: flex; justify-content: space-between; font-size: .8rem; color: var(--tenue); margin-top: -6px; }
+.boton.grande { width: 100%; min-height: 110px; font-size: 1.8rem; }
+#btn-distraje { width: 100%; }
+body.en-sesion { transition: background-color .6s ease, color .6s ease; }
+
 /* Fin */
 .fin-titulo { font-size: 1.5rem; margin: 6px 0 0; }
 .fin-sub { color: var(--tenue); margin: 0; }

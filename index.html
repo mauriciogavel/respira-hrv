@@ -59,6 +59,12 @@
         <button type="button" class="tipo" role="radio" data-tipo="bloques">
           <span class="tipo-nombre">Bloques de color</span><span class="tipo-nota">de 2 a 4 colores</span>
         </button>
+        <button type="button" class="tipo" role="radio" data-tipo="interocepcion">
+          <span class="tipo-nombre">Interocepción</span><span class="tipo-nota">3 tandas · cuenta tus latidos</span>
+        </button>
+        <button type="button" class="tipo" role="radio" data-tipo="recuperacion">
+          <span class="tipo-nombre">Recuperación</span><span class="tipo-nota">calma, reto y vuelta</span>
+        </button>
       </div>
 
       <div id="op-color" class="opciones" hidden>
@@ -79,7 +85,33 @@
       <div id="op-bloques" class="opciones" hidden>
         <div class="rotulo">Colores <span id="op-bloques-cuenta" class="nota"></span></div>
         <div class="paleta" id="paleta-bloques"></div>
-        <p class="nota">3 min por color, con 1 min gris entre uno y otro. El orden se sortea.</p>
+        <p class="nota">Empieza con 30 s para prepararte; luego, 3 min por color, con 1 min gris entre uno y otro. El orden se sortea.</p>
+      </div>
+
+      <div id="op-interocepcion" class="opciones" hidden>
+        <div class="rotulo">Fondo (opcional)</div>
+        <div class="chips">
+          <button type="button" class="chip" id="chip-fondo-oscuro" role="radio">Oscuro</button>
+        </div>
+        <div class="paleta" id="paleta-fondo"></div>
+        <p class="nota">Tres tandas de conteo de distinta duración. Sin ver pulso ni cifras durante la sesión.</p>
+      </div>
+
+      <div id="op-recuperacion" class="opciones" hidden>
+        <div class="rotulo">Reto</div>
+        <div class="chips" id="op-retos" role="radiogroup" aria-label="Reto">
+          <button type="button" class="chip" role="radio" data-reto="calculo">Cálculo mental</button>
+          <button type="button" class="chip" role="radio" data-reto="frio">Frío en la cara</button>
+          <button type="button" class="chip" role="radio" data-reto="inmersion">Inmersión en agua fría</button>
+        </div>
+        <label class="interruptor">
+          <input type="checkbox" id="op-guiada">
+          <span class="interruptor-texto">Recuperar con guía y color<small>Al terminar el reto, el círculo guía tu respiración.</small></span>
+        </label>
+        <div id="op-guia-color" hidden>
+          <div class="rotulo">Color de la recuperación</div>
+          <div class="paleta" id="paleta-guia"></div>
+        </div>
       </div>
 
       <p id="ini-aviso" class="aviso-suave" hidden></p>
@@ -92,14 +124,27 @@
         <span id="ses-etiqueta" class="ses-etiqueta"></span>
         <span id="ses-tiempo" class="ses-tiempo">0:00</span>
       </div>
-      <div class="ses-circulo">
+      <p id="ses-aviso" class="ses-aviso" role="status" hidden></p>
+      <div id="ses-circulo" class="ses-circulo">
         <canvas id="lienzo-circulo" aria-hidden="true"></canvas>
       </div>
       <div class="ses-guia">
         <div id="ses-fase" class="ses-fase">Preparando…</div>
         <div id="ses-subfase" class="ses-subfase"></div>
       </div>
-      <div class="metricas">
+      <form id="ses-pregunta" class="tarjeta ses-pregunta" hidden>
+        <label class="rotulo" for="ses-contado">¿Cuántos latidos contaste?</label>
+        <input id="ses-contado" class="campo" type="number" inputmode="numeric" min="0" step="1" autocomplete="off">
+        <label class="rotulo" for="ses-confianza">¿Qué tan seguro estás? <span id="ses-confianza-valor" class="nivel">5</span></label>
+        <input id="ses-confianza" type="range" min="0" max="10" step="1" value="5">
+        <div class="ses-escala"><span>Nada</span><span>Totalmente</span></div>
+        <button id="btn-siguiente" class="boton principal" type="submit" disabled>Siguiente</button>
+      </form>
+      <p id="ses-recordatorio" class="ses-aviso ses-alerta" role="alert" hidden>¿Ya saliste del agua? Toca «Salí».</p>
+      <button id="btn-entre" class="boton principal grande" type="button" hidden>Entré</button>
+      <button id="btn-sali" class="boton principal grande" type="button" hidden>Salí</button>
+      <button id="btn-distraje" class="boton secundario" type="button" hidden>Me distraje</button>
+      <div id="ses-metricas" class="metricas">
         <div class="metrica"><span class="rotulo">Pulso</span><span id="m-pulso" class="valor-grande">—</span><span class="unidad">lpm</span></div>
         <div class="metrica"><span class="rotulo">Variabilidad</span><span id="m-rmssd" class="valor-grande">—</span><span class="unidad">ms</span></div>
         <div class="metrica metrica-ancha">
@@ -110,7 +155,7 @@
         <div class="metrica"><span class="rotulo">Ritmo</span><span id="m-ritmo" class="valor-grande">—</span><span class="unidad">/min</span></div>
         <div class="metrica"><span class="rotulo" id="m-extra-rotulo">Faltan</span><span id="m-extra" class="valor-grande">—</span><span class="unidad" id="m-extra-unidad"></span></div>
       </div>
-      <div class="tarjeta curva">
+      <div id="ses-curva" class="tarjeta curva">
         <div class="rotulo">Pulso del último minuto</div>
         <canvas id="lienzo-curva" aria-hidden="true"></canvas>
       </div>
@@ -207,6 +252,17 @@
       <h2 id="aviso-titulo">Antes de empezar</h2>
       <p class="aviso-texto"></p>
       <button id="btn-aviso-ok" class="boton principal" type="button">Entendido</button>
+    </div>
+  </div>
+
+  <div id="aviso-reto" class="velo" hidden>
+    <div class="dialogo" role="dialog" aria-modal="true" aria-labelledby="aviso-reto-titulo">
+      <h2 id="aviso-reto-titulo">Antes de empezar</h2>
+      <div id="aviso-reto-texto"></div>
+      <div class="botones">
+        <button id="btn-reto-volver" class="boton secundario" type="button">Volver</button>
+        <button id="btn-reto-ok" class="boton principal" type="button">Entiendo, empezar</button>
+      </div>
     </div>
   </div>
 
