@@ -231,3 +231,6 @@ body.en-sesion { transition: background-color .6s ease, color .6s ease; }
 .mas-medidas > summary { cursor: pointer; font-weight: 600; }
 .medidas-rejilla { display: grid; grid-template-columns: 1fr; gap: 12px; margin: 12px 0; }
 .medida .valor-medio { display: block; }
+.grupo-medidas { margin-top: 12px; }
+.grupo-medidas .medidas-rejilla { grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }
+.mas-medidas-ayuda { margin-top: 8px; }

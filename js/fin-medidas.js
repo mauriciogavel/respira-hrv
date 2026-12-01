@@ -5,17 +5,35 @@ import { fmtNum, fmtEntero, fmtFecha, esc } from './util.js';
 const finito = (x) => typeof x === 'number' && Number.isFinite(x);
 const redondeaCuarto = (x) => Math.round(x * 4) / 4;
 
-function tarjetaMedida(id, valorTexto) {
+function tarjetaMedida(id, valorTexto, compacta = false) {
   const m = MEDIDA_POR_ID[id];
   const u = m.unidad === '—' ? '' : ` <span class="unidad">${esc(m.unidad)}</span>`;
   return `<div class="medida"><span class="rotulo">${esc(m.nombre)}</span><span class="valor-medio">${valorTexto}${u}</span>`
-    + `<p class="nota">${esc(m.explica)}</p></div>`;
+    + (compacta ? '' : `<p class="nota">${esc(m.explica)}</p>`) + '</div>';
 }
 
-export function textoTipoRespuesta(resp) {
+export function textoRespuesta(resp) {
   if (!resp) return '—';
-  const t = resp.tipo === 'frena' ? 'frena' : resp.tipo === 'acelera' ? 'acelera' : esc(resp.tipo ?? '—');
-  return t;
+  const v = (x) => fmtNum(Math.abs(x) < 0.05 ? 0 : Math.abs(x), 1);
+  if (resp.tipo === 'frena' && finito(resp.frena)) return `frena ${v(resp.frena)} lpm`;
+  if (resp.tipo === 'acelera' && finito(resp.acelera)) return `acelera ${v(resp.acelera)} lpm`;
+  return 'sin cambio';
+}
+
+/** Tarjetas de un conjunto de métricas (sesión de un segmento o un segmento medido). */
+function tarjetasDe(me, reservaExtra, compacta) {
+  const out = [];
+  if (!me) return out;
+  const c = (id, txt) => out.push(tarjetaMedida(id, txt, compacta));
+  for (const id of ['coherencia', 'rmssd']) if (finito(me[id])) c(id, fmtNum(me[id], MEDIDA_POR_ID[id].decimales));
+  const rv = finito(reservaExtra) ? reservaExtra : (finito(me.reservaVagal) ? me.reservaVagal : null);
+  if (rv !== null) c('reservaVagal', (rv > 0 ? '+' : '') + fmtNum(rv, 0));
+  for (const id of ['tiempoCoherencia', 'amplitud', 'frenado', 'entropia', 'dfaA1']) {
+    if (finito(me[id])) c(id, fmtNum(me[id], MEDIDA_POR_ID[id].decimales));
+  }
+  if (me.desfase && finito(me.desfase.grados)) c('desfase', (me.desfase.grados > 0 ? '+' : '') + fmtNum(me.desfase.grados, 0));
+  if (finito(me.distraccionesMin)) c('distraccionesMin', fmtNum(me.distraccionesMin, 1));
+  return out;
 }
 
 export function textoDistracciones(d) {
@@ -39,40 +57,38 @@ export function textoSugerencia(desfaseGrados, ritmoCalibracion) {
 export function htmlMasMedidas({ sesion, segmentos = [], sugerencia = '', hayLineaBase = false } = {}) {
   const res = sesion?.resumen || {};
   const me = res.medidas;
-  const tarjetas = [];
-  if (me) {
-    for (const id of ['coherencia', 'rmssd']) if (finito(me[id])) tarjetas.push(tarjetaMedida(id, fmtNum(me[id], MEDIDA_POR_ID[id].decimales)));
-    const rv = finito(res.reservaVagal) ? res.reservaVagal : (finito(me.reservaVagal) ? me.reservaVagal : null);
-    if (rv !== null) tarjetas.push(tarjetaMedida('reservaVagal', (rv > 0 ? '+' : '') + fmtNum(rv, 0)));
-    for (const id of ['tiempoCoherencia', 'amplitud', 'frenado', 'entropia', 'dfaA1']) {
-      if (finito(me[id])) tarjetas.push(tarjetaMedida(id, fmtNum(me[id], MEDIDA_POR_ID[id].decimales)));
-    }
-    if (me.desfase && finito(me.desfase.grados)) {
-      const g = me.desfase.grados;
-      tarjetas.push(tarjetaMedida('desfase', (g > 0 ? '+' : '') + fmtNum(g, 0)));
-    }
-  }
+  const tipo = sesion?.tipo;
+  const tarjetas = tarjetasDe(me, res.reservaVagal, false);
   let html = '';
-  if (!hayLineaBase && !finito(res.reservaVagal) && !(me && finito(me.reservaVagal))) {
+  if (['color', 'bloques'].includes(tipo) && !hayLineaBase && !finito(res.reservaVagal) && !(me && finito(me.reservaVagal))) {
     html += '<p class="nota">Haz una línea base antes para ver tu reserva vagal.</p>';
   }
-  const d = res.distracciones;
-  if (sesion?.tipo !== 'linea-base') {
-    const dm = me && finito(me.distraccionesMin) ? me.distraccionesMin : null;
-    if (dm !== null) tarjetas.push(tarjetaMedida('distraccionesMin', fmtNum(dm, 1)));
-    if (d) html += `<p class="nota">${esc(textoDistracciones(d))}</p>`;
-  }
+  if (tipo !== 'linea-base' && res.distracciones) html += `<p class="nota">${esc(textoDistracciones(res.distracciones))}</p>`;
   if (sugerencia) html += `<p class="nota">${esc(sugerencia)}</p>`;
-  if (sesion?.tipo === 'bloques' && segmentos.length) {
+  if (!me && (tipo === 'bloques' || tipo === 'calibracion')) {
+    const usados = new Set();
+    for (const g of segmentos) {
+      const m = g.metricas;
+      if (!m) continue;
+      const cs = tarjetasDe(m, null, true);
+      if (!cs.length) continue;
+      for (const id of Object.keys(MEDIDA_POR_ID)) if (m[id] !== undefined && m[id] !== null) usados.add(id);
+      const titulo = g.color?.nombre ?? (finito(g.ritmo) ? `${fmtNum(g.ritmo)} /min` : (g.etiqueta ?? ''));
+      const hex = g.color?.hex ? `<span class="punto" style="background:${esc(g.color.hex)}"></span>` : '';
+      html += `<div class="grupo-medidas"><div class="rotulo">${hex}${esc(titulo)}</div><div class="medidas-rejilla">${cs.join('')}</div></div>`;
+    }
+    const ex = Object.keys(MEDIDA_POR_ID).filter((id) => usados.has(id) && id !== 'respuesta');
+    if (ex.length) {
+      html += '<details class="mas-medidas-ayuda"><summary>Qué significa cada medida</summary>'
+        + ex.map((id) => `<p class="nota"><strong>${esc(MEDIDA_POR_ID[id].nombre)}:</strong> ${esc(MEDIDA_POR_ID[id].explica)}</p>`).join('') + '</details>';
+    }
+  }
+  if (tipo === 'bloques' && segmentos.length) {
     const filas = segmentos.filter((g) => g.metricas && (g.metricas.respuesta || g.metricas.desfase)).map((g) => {
       const m = g.metricas;
-      const resp = m.respuesta
-        ? `${textoTipoRespuesta(m.respuesta)}${finito(m.respuesta.frena) || finito(m.respuesta.acelera)
-          ? ` (${finito(m.respuesta.frena) ? `frena ${fmtNum(m.respuesta.frena, 1)}` : ''}${finito(m.respuesta.frena) && finito(m.respuesta.acelera) ? ', ' : ''}${finito(m.respuesta.acelera) ? `acelera ${fmtNum(m.respuesta.acelera, 1)}` : ''} lpm)` : ''}`
-        : '—';
       const des = m.desfase && finito(m.desfase.grados) ? `${m.desfase.grados > 0 ? '+' : ''}${fmtNum(m.desfase.grados, 0)}°` : '—';
       const hex = g.color?.hex ? `<span class="punto" style="background:${esc(g.color.hex)}"></span>` : '';
-      return `<tr><td>${hex}${esc(g.color?.nombre ?? g.etiqueta ?? '')}</td><td>${resp}</td><td>${des}</td></tr>`;
+      return `<tr><td>${hex}${esc(g.color?.nombre ?? g.etiqueta ?? '')}</td><td>${esc(textoRespuesta(m.respuesta))}</td><td>${des}</td></tr>`;
     });
     if (filas.length) {
       html += `<table class="tabla"><thead><tr><th>Color</th><th>Respuesta</th><th>Desfase</th></tr></thead><tbody>${filas.join('')}</tbody></table>`;
@@ -85,6 +101,8 @@ export function htmlMasMedidas({ sesion, segmentos = [], sugerencia = '', hayLin
 }
 
 const NOMBRE_RETO = { calculo: 'cálculo mental', frio: 'frío', inmersion: 'inmersión' };
+const DURANTE = { calculo: 'Durante el cálculo mental', frio: 'Durante el frío', inmersion: 'Durante la inmersión' };
+const REFLEJO = { frio: 'Con el frío en la cara', inmersion: 'Al entrar al agua' };
 
 /** Últimas 5 sesiones del mismo tipo (y reto) completas, sin la actual. `col(s)` da la celda. */
 function tablaUltimas(sesiones, sesion, cabecera, celda) {
@@ -104,8 +122,8 @@ export function htmlRecuperacion(sesion, sesiones = []) {
   if (!r) return `<div class="tarjeta"><p class="nota">No hubo datos suficientes para medir tu recuperación tras ${esc(nombre)}.</p></div>`;
   const frases = [];
   if (finito(r.base)) frases.push(`Tu pulso de partida fue ${fmtEntero(r.base)} lpm.`);
-  if (finito(r.reactividad)) frases.push(`Durante ${nombre} tu pulso subió ${fmtNum(r.reactividad, 1)} lpm.`);
-  if (finito(r.reflejo)) frases.push(`Al meterte, tu pulso bajó ${fmtNum(r.reflejo, 1)} lpm${finito(r.tReflejo) ? ` en ${fmtEntero(r.tReflejo)} s` : ''}.`);
+  if (finito(r.reactividad)) frases.push(`${DURANTE[sesion?.reto] || 'Durante el reto'} tu pulso subió ${fmtNum(r.reactividad, 1)} lpm.`);
+  if (finito(r.reflejo)) frases.push(`${REFLEJO[sesion?.reto] || 'Al empezar'}, tu pulso bajó ${fmtNum(r.reflejo, 1)} lpm${finito(r.tReflejo) ? ` en ${fmtEntero(r.tReflejo)} s` : ''}.`);
   if (finito(r.medioCamino)) frases.push(`Recorriste la mitad del camino de vuelta en ${fmtEntero(r.medioCamino)} s.`);
   frases.push(finito(r.vuelta) ? `Volviste a tu pulso de partida en ${fmtEntero(r.vuelta)} s.` : 'Tu pulso no volvió a su punto de partida en este tiempo.');
   if (finito(r.rebote)) frases.push(`Tu variabilidad al final quedó ${r.rebote >= 0 ? `${fmtNum(r.rebote, 0)} % por encima` : `${fmtNum(-r.rebote, 0)} % por debajo`} de la del inicio.`);
