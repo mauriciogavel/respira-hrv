@@ -151,18 +151,20 @@ export function crearPantallaComparar(app) {
       const tarjetas = filas.filter((f) => f.reto === r).map((f) => {
         const hex = f.hex || '#9aa7b5';
         const dato = r === 'frio'
-          ? ['Reflejo', f.reflejo, (v) => `${fmtNum(v, 1)} lpm`]
-          : ['Reactividad', f.reactividad, (v) => `${fmtNum(v, 1)} lpm`];
-        const resumen = [`${dato[0]} ${dato[1].media === null ? 'sin datos' : dato[2](dato[1].media)}`,
-          `rebote ${f.rebote.media === null ? 'sin datos' : fmtNum(f.rebote.media, 1)}`].join(' · ');
+          ? ['Cuánto bajó tu pulso con el frío', f.reflejo]
+          : ['Cuánto subió tu pulso', f.reactividad];
+        const lpm = (e) => (e.media === null ? 'sin datos' : `${fmtNum(Math.abs(e.media), 1)} lpm`);
+        const rebote = f.rebote.media === null ? 'sin datos'
+          : `${f.rebote.media >= 0 ? '+' : '−'}${fmtNum(Math.abs(f.rebote.media), 0)} %`;
         return `<div class="tarjeta cmp-color">
           <div class="cmp-cabeza">
             <span class="cmp-nombre"><span class="punto" style="background:${esc(hex)}"></span>${esc(f.grupo)}</span>
             <span class="nota">${plural(f.n, 'sesión', 'sesiones')}</span>
           </div>
           ${barra('Medio camino', f.medioCamino, 0, maxSeg, hex, seg)}
-          ${barra('Vuelta a tu base', f.vuelta, 0, maxSeg, hex, seg)}
-          <p class="cmp-texto">${resumen}</p>
+          ${barra('Vuelta a la calma', f.vuelta, 0, maxSeg, hex, seg)}
+          <p class="cmp-texto">${dato[0]}: ${lpm(dato[1])} · Variabilidad al final vs. al inicio: ${rebote}</p>
+          <p class="nota">Medio camino: segundos en recuperar la mitad; vuelta: segundos en volver a tu pulso de base.</p>
           ${f.n < 5 ? `<p class="cmp-pocos">${POCOS}</p>` : ''}
         </div>`;
       }).join('');
@@ -190,7 +192,7 @@ export function crearPantallaComparar(app) {
         ${punt}
       </svg>
       <p class="cmp-leyenda"><span>${esc(fecha(h[0].fecha))}${h.length > 1 ? ` → ${esc(fecha(ult.fecha))}` : ''}</span><span>${plural(h.length, 'sesión', 'sesiones')}</span></p>
-      <p>Última: <strong>${fmtEntero(ult.precision)} %</strong> de precisión${ult.confianza !== null ? ` · confianza ${fmtNum(ult.confianza, 1)}` : ''}.</p>
+      <p>Última: <strong>${fmtEntero(ult.precision)} %</strong> de precisión${ult.confianza !== null ? ` · confianza ${fmtNum(ult.confianza, 1)} de 10` : ''}.</p>
     </div>`;
   }
 

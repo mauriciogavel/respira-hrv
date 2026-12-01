@@ -4,6 +4,17 @@ import { ESPECTRO } from './colores.js';
 const num = (x) => typeof x === 'number' && Number.isFinite(x);
 const MIN_LATIDOS_BLOQUE = 60; // un bloque con menos latidos medidos no cuenta
 
+/** Media circular en grados (para ángulos como el desfase); min y max quedan tal cual. */
+function estadisticasCirculares(valores) {
+  const est = estadisticas(valores);
+  const v = valores.filter(num);
+  if (!v.length) return est;
+  const r = (g) => g * Math.PI / 180;
+  const sen = v.reduce((a, g) => a + Math.sin(r(g)), 0) / v.length;
+  const cos = v.reduce((a, g) => a + Math.cos(r(g)), 0) / v.length;
+  return { ...est, media: Math.atan2(sen, cos) * 180 / Math.PI };
+}
+
 function estadisticas(valores) {
   const v = valores.filter(num);
   const n = v.length;
@@ -51,7 +62,7 @@ export function compararColores(sesiones, segmentos, { fuente = 'ambas', incluir
       const valores = g.pts.map((p) => p.valor);
       return {
         color: g.color,
-        valor: estadisticas(valores),
+        valor: (medida === 'desfase' ? estadisticasCirculares : estadisticas)(valores),
         llegaron: valores.filter(num).length,
         total: valores.length,
         hex: g.hex,

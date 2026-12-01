@@ -80,3 +80,13 @@ test('historialInterocepcion: ordena por fecha y omite parciales', () => {
   assert.deepEqual(h.map((x) => x.precision), [60, 70]);
   assert.equal(h[0].confianza, 3);
 });
+
+test('compararColores: desfase usa media circular (+170 y −170 no dan 0)', () => {
+  const d = (g) => ({ grados: g, segundos: 1, acople: 0.5 });
+  const [g] = compararColores([sesColor('a', AZUL, { desfase: d(170) }), sesColor('b', AZUL, { desfase: d(-170) })],
+    [], { fuente: 'entre', medida: 'desfase' });
+  assert.ok(Math.abs(g.valor.media) > 170);
+  assert.equal(g.valor.min, -170);
+  assert.equal(g.valor.max, 170);
+  assert.equal(g.valor.n, 2);
+});
