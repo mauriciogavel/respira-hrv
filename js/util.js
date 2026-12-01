@@ -38,6 +38,7 @@ export const NOMBRES_TIPO = {
   bloques: 'Bloques de color',
   interocepcion: 'Interocepción',
   recuperacion: 'Recuperación',
+  programa: 'Programa',
 };
 
 /** Cómo poner el frío en la cara: se lee antes de empezar (durante el reto no se ve la pantalla). */

@@ -88,12 +88,12 @@ export function htmlMasMedidas({ sesion, segmentos = [], sugerencia = '', hayLin
   const guiadaSesion = finito(sesion?.ritmo) && tipo !== 'recuperacion';
   const tarjetas = tarjetasDe(me, res.reservaVagal, false, { guiada: guiadaSesion });
   let html = '';
-  if (['color', 'bloques'].includes(tipo) && !hayLineaBase && !finito(res.reservaVagal) && !(me && finito(me.reservaVagal))) {
+  if (['color', 'bloques', 'programa'].includes(tipo) && !hayLineaBase && !finito(res.reservaVagal) && !(me && finito(me.reservaVagal))) {
     html += '<p class="nota">Haz una línea base antes para ver cuánto sube tu variabilidad sobre ella.</p>';
   }
   if (tipo !== 'linea-base' && res.distracciones) html += `<p class="nota">${esc(textoDistracciones(res.distracciones))}</p>`;
   if (sugerencia) html += `<p class="nota">${esc(sugerencia)}</p>`;
-  if (!me && (tipo === 'bloques' || tipo === 'calibracion')) {
+  if (!me && (tipo === 'bloques' || tipo === 'calibracion' || tipo === 'programa')) {
     const usados = new Set();
     for (const g of segmentos) {
       const m = g.metricas;
@@ -112,7 +112,7 @@ export function htmlMasMedidas({ sesion, segmentos = [], sugerencia = '', hayLin
         + ex.map((id) => `<p class="nota"><strong>${esc(MEDIDA_POR_ID[id].nombre)}:</strong> ${esc(MEDIDA_POR_ID[id].explica)}</p>`).join('') + '</details>';
     }
   }
-  if (tipo === 'bloques' && segmentos.length) {
+  if ((tipo === 'bloques' || tipo === 'programa') && segmentos.length) {
     const filas = segmentos.filter((g) => g.metricas && (g.metricas.respuesta || g.metricas.desfase)).map((g) => {
       const m = g.metricas;
       const des = m.desfase && finito(m.desfase.grados) ? `${m.desfase.grados > 0 ? '+' : ''}${fmtNum(m.desfase.grados, 0)}°` : '—';
@@ -121,7 +121,7 @@ export function htmlMasMedidas({ sesion, segmentos = [], sugerencia = '', hayLin
     });
     if (filas.length) {
       html += `<table class="tabla"><thead><tr><th>Color</th><th>Respuesta</th><th>Desfase</th></tr></thead><tbody>${filas.join('')}</tbody></table>`;
-      html += `<p class="nota">${esc(MEDIDA_POR_ID.respuesta.explica)}</p>`;
+      if (tipo === 'bloques') html += `<p class="nota">${esc(MEDIDA_POR_ID.respuesta.explica)}</p>`;
     }
   }
   if (!tarjetas.length && !html) return '';

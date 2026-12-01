@@ -451,6 +451,7 @@ test('reconstruirPlan: el mismo plan que tenía la sesión, con el orden sortead
     { tipo: 'calibracion' },
     { tipo: 'color', minutos: 15, color: AZUL, ritmo: 6.5 },
     { tipo: 'linea-base', minutos: 5 },
+    { tipo: 'programa', programa: 'sueno', minutos: 30, ritmo: 5.5 },
   ];
   for (const config of casos) {
     const rngRaro = (() => { let k = 0; return () => [0.9, 0.1, 0.5][k++ % 3]; })();
@@ -898,7 +899,7 @@ test('columnas nuevas van al final y las viejas conservan el orden', () => {
     'coherencia_media', 'descartados', 'archivo', 'persona', 'color', 'adaptativo', 'parcial']);
   assert.deepEqual(colHist4.slice(13), ['tiempo_coherencia_s', 'amplitud', 'desfase_grados', 'acople', 'frenado_pct',
     'entropia', 'dfa_a1', 'reserva_vagal_pct', 'distracciones', 'reto', 'reactividad_lpm', 'reflejo_lpm',
-    'medio_camino_s', 'vuelta_s', 'rebote_pct', 'interocepcion_pct']);
+    'medio_camino_s', 'vuelta_s', 'rebote_pct', 'interocepcion_pct', 'programa', 'luz_y_sonido']);
   assert.deepEqual(colSeg4.slice(0, 16), ['sesion_id', 'fecha', 'persona', 'tipo_sesion', 'etiqueta', 'color', 'hex',
     'ritmo', 'inicio_s', 'fin_s', 'medir', 'pulso_medio', 'rmssd_ms', 'coherencia', 'amplitud', 'latidos']);
   assert.deepEqual(colSeg4.slice(16), ['tiempo_coherencia_s', 'desfase_grados', 'desfase_s', 'acople', 'frenado_pct',

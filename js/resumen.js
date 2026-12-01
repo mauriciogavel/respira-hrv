@@ -1,6 +1,7 @@
 // Resumen de sesión, filas del historial y CSV.
 import { rmssd } from './calc.js';
 import { analizarDistracciones, reservaVagal } from './medidas.js';
+import { textoEstimulos } from './programas.js';
 
 const media = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null);
 const num = (x) => typeof x === 'number' && Number.isFinite(x);
@@ -39,7 +40,7 @@ export const columnasHistorial = ['fecha', 'modo', 'minutos', 'ritmo_guia', 'pul
   'coherencia_media', 'descartados', 'archivo', 'persona', 'color', 'adaptativo', 'parcial',
   'tiempo_coherencia_s', 'amplitud', 'desfase_grados', 'acople', 'frenado_pct', 'entropia', 'dfa_a1',
   'reserva_vagal_pct', 'distracciones', 'reto', 'reactividad_lpm', 'reflejo_lpm', 'medio_camino_s',
-  'vuelta_s', 'rebote_pct', 'interocepcion_pct'];
+  'vuelta_s', 'rebote_pct', 'interocepcion_pct', 'programa', 'luz_y_sonido'];
 
 const redondear = (x, d) => (num(x) ? Number(x.toFixed(d)) : '');
 
@@ -83,6 +84,8 @@ export function filaHistorial(sesion, resumen) {
     vuelta_s: redondear(rec.vuelta, 1),
     rebote_pct: redondear(rec.rebote, 0),
     interocepcion_pct: redondear(resumen.interocepcion?.precision, 0),
+    programa: sesion.programa ?? '',
+    luz_y_sonido: textoEstimulos(sesion.estimulos),
   };
 }
 

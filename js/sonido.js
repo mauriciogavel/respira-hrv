@@ -51,3 +51,96 @@ export function pitido(veces = 1) {
     }
   } catch { /* sin audio */ }
 }
+
+// ---------------------------------------------------------------- avisos de la respiración
+
+const NOTA_INHALA = 660;  // aguda al empezar a inhalar
+const NOTA_EXHALA = 440;  // grave al empezar a exhalar
+
+/** Nota suave tipo campana (≈ 1 s). `volumen` de 0 a 2 (1 = volumen al 50 %). Nunca lanza. */
+export function campana(inhala, volumen = 1) {
+  try {
+    const ctx = prepararAudio();
+    if (!ctx || !(volumen > 0.01)) return;
+    const t0 = ctx.currentTime + 0.02;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = inhala ? NOTA_INHALA : NOTA_EXHALA;
+    const pico = 0.18 * Math.min(2, volumen); // volumen 1 = 50 % del control
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(pico, t0 + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.1);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + 1.15);
+  } catch { /* sin audio */ }
+}
+
+/** Vibración al cambiar de fase: un toque al inhalar, dos al exhalar. Nunca lanza. */
+export function vibrarFase(inhala) {
+  try { navigator.vibrate?.(inhala ? 80 : [80, 120, 80]); } catch { /* sin vibración */ }
+}
+
+// ---------------------------------------------------------------- ondas binaurales
+
+const GANANCIA_MAX = 0.3;  // volumen 100 %
+const SUAVE_S = 0.5;       // los cambios de frecuencia y volumen se deslizan
+
+let bin = null; // {izq, der, gan, base}
+
+/**
+ * Enciende o ajusta las ondas binaurales: oído izquierdo = base, derecho = base + hz.
+ * `volumen` de 0 a 1 (ya multiplicado por el brillo si el programa se apaga).
+ */
+export function binaural({ base, hz, volumen }) {
+  try {
+    const ctx = prepararAudio();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const gan = Math.max(0, Math.min(1, volumen)) * GANANCIA_MAX;
+    if (!bin) {
+      const crear = (pan) => {
+        const o = ctx.createOscillator();
+        o.type = 'sine';
+        const p = ctx.createStereoPanner();
+        p.pan.value = pan;
+        o.connect(p);
+        return { o, p };
+      };
+      const izq = crear(-1);
+      const der = crear(1);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      izq.p.connect(g);
+      der.p.connect(g);
+      g.connect(ctx.destination);
+      izq.o.frequency.setValueAtTime(base, t);
+      der.o.frequency.setValueAtTime(base + hz, t);
+      izq.o.start(t);
+      der.o.start(t);
+      bin = { izq: izq.o, der: der.o, gan: g };
+      g.gain.setTargetAtTime(gan, t, 1); // entra en ~3 s
+      return;
+    }
+    bin.izq.frequency.setTargetAtTime(base, t, SUAVE_S);
+    bin.der.frequency.setTargetAtTime(base + hz, t, SUAVE_S);
+    bin.gan.gain.setTargetAtTime(gan, t, SUAVE_S);
+  } catch { /* sin audio */ }
+}
+
+/** Apaga las ondas binaurales con un fundido corto. */
+export function pararBinaural() {
+  const b = bin;
+  bin = null;
+  if (!b) return;
+  try {
+    const ctx = prepararAudio();
+    const t = ctx.currentTime;
+    b.gan.gain.cancelScheduledValues(t);
+    b.gan.gain.setTargetAtTime(0, t, 0.4);
+    b.izq.stop(t + 2);
+    b.der.stop(t + 2);
+    setTimeout(() => { try { b.gan.disconnect(); } catch { /* ya */ } }, 2500);
+  } catch { /* sin audio */ }
+}

@@ -3,6 +3,7 @@ import { ESPECTRO, GRIS } from './colores.js';
 import {
   serieCoherencia, tiempoHastaCoherencia, medidasForma, desfasePulsoRespiracion, respuestaColor, reservaVagal,
 } from './medidas.js';
+import { planPrograma } from './programas.js';
 
 const BLANCO = ESPECTRO[0];
 const OSCURO = { nombre: 'Oscuro', hex: '#000000' };
@@ -116,6 +117,9 @@ export function planSesion(tipo, opts = {}, rng = Math.random) {
       t += 180;
     });
     return out;
+  }
+  if (tipo === 'programa') {
+    return planPrograma(opts.programa, opts.minutos, opts.ritmo);
   }
   if (tipo === 'interocepcion') {
     const color = opts.color || OSCURO;

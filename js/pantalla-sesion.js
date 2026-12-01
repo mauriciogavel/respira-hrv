@@ -3,7 +3,8 @@ import { ultimaLineaBase } from './sesion.js';
 import { lineaBaseDe } from './medidas.js';
 import { $, fmtNum, fmtEntero, fmtFecha, fmtReloj, esc, rgbDeHex, NOMBRES_TIPO, FRIO_COMO } from './util.js';
 import { htmlMasMedidas, htmlRecuperacion, htmlInterocepcion, textoSugerencia, tituloFin, avisoFin } from './fin-medidas.js';
-import { pitido, prepararAudio } from './sonido.js';
+import { pitido, prepararAudio, campana, vibrarFase, binaural, pararBinaural } from './sonido.js';
+import { PROGRAMAS, hzPrograma, brilloEn, luzPantalla } from './programas.js';
 
 const TRANSICION_COLOR_MS = 1500;   // cambio de color siempre suave (≥ 1 s)
 const VEL_MAX_APERTURA = 0.6;       // por segundo: evita saltos de tamaño
@@ -20,6 +21,8 @@ const SEGUNDOS_QUITALO = 8;         // «Quítalo» se ve al empezar la recupera
 const SIN_CIRCULO = ['reto', 'entrar', 'agua'];
 const INMERSION_CALMA = 'Sentado junto a la tina, con la banda puesta. Respira tranquilo.';
 const INMERSION_FUERA = 'Fuera del agua, sentado y con la banda puesta.';
+const CONTROLES_LUZ_MS = 5000;      // al tocar la pantalla en modo luz, cuánto se ven los botones
+const BRILLO_MIN_VIBRAR = 0.25;     // al apagarse el programa Sueño, deja de vibrar
 
 /** Subtítulo de la calma y de la recuperación (sin guía) según el reto. */
 function subCalma(reto, clase) {
@@ -50,6 +53,12 @@ export function crearPantallaSesion(app) {
   let avisoHasta = 0;
   let ultimoRecordatorio = 0;
   let temporizadorDistraje = null;
+  let faseVista = null;           // fase de la guía del cuadro anterior, para los avisos
+  let brillo = 1;                 // 1, o bajando a 0 en el último paso del programa Sueño
+  let luzActiva = '';             // '', 'circulo' o 'completa': lo que se ve ahora
+  let luzQuitada = false;         // tocó «Ver datos»: el resto de la sesión, normal
+  let temporizadorControles = null;
+  const capaLuz = $('luz-completa');
 
   // ------------------------------------------------------------ pantalla encendida
   async function pedirWakeLock() {
@@ -91,14 +100,14 @@ export function crearPantallaSesion(app) {
   });
 
   // ------------------------------------------------------------ color suave
-  function colorActual(hex, ahora) {
+  function colorActual(hex, ahora, duracionMs = TRANSICION_COLOR_MS) {
     if (color.hexHacia === null) {
       const c = rgbDeHex(hex);
-      Object.assign(color, { desde: c, hacia: c, hexHacia: hex, t0: ahora, actual: c });
+      Object.assign(color, { desde: c, hacia: c, hexHacia: hex, t0: ahora, actual: c, dur: duracionMs });
     } else if (hex !== color.hexHacia) {
-      Object.assign(color, { desde: color.actual, hacia: rgbDeHex(hex), hexHacia: hex, t0: ahora });
+      Object.assign(color, { desde: color.actual, hacia: rgbDeHex(hex), hexHacia: hex, t0: ahora, dur: duracionMs });
     }
-    const p = Math.min(1, (ahora - color.t0) / TRANSICION_COLOR_MS);
+    const p = Math.min(1, (ahora - color.t0) / Math.max(1, color.dur));
     const e = p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
     color.actual = color.desde.map((v, i) => v + (color.hacia[i] - v) * e);
     return color.actual;
@@ -127,7 +136,8 @@ export function crearPantallaSesion(app) {
 
     const rHalo = Math.min(r * 1.22, Math.min(w, h) / 2);  // halo suave
     const g = ctx.createRadialGradient(cx, cy, r * 0.92, cx, cy, rHalo);
-    g.addColorStop(0, rgba(0.32 * alfa));
+    const a = alfa * brillo;
+    g.addColorStop(0, rgba(0.32 * a));
     g.addColorStop(1, rgba(0));
     ctx.beginPath();
     ctx.arc(cx, cy, rHalo, 0, Math.PI * 2);
@@ -136,7 +146,7 @@ export function crearPantallaSesion(app) {
 
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fillStyle = rgba(0.95 * alfa);
+    ctx.fillStyle = rgba(0.95 * a);
     ctx.fill();
   }
 
@@ -189,11 +199,81 @@ export function crearPantallaSesion(app) {
       const paso = VEL_MAX_APERTURA * dt;
       aperturaVis += Math.max(-paso, Math.min(paso, objetivo - aperturaVis));
       alfa = Math.min(1, alfa + dt / 1.5);
-      dibujarCirculo(colorActual(e.segmento.color.hex, ahora));
+      brillo = brilloEn(e.segmento, e.t);
+      const seg = e.segmento;
+      const rgb = colorActual(seg.color.hex, ahora, seg.fundido_s ? seg.fundido_s * 1000 : TRANSICION_COLOR_MS);
+      if (luzActiva === 'completa') {
+        const [R, G, B] = rgb.map((v) => Math.round(v));
+        capaLuz.style.backgroundColor = `rgb(${R},${G},${B})`;
+        capaLuz.style.opacity = String(luzPantalla(aperturaVis) * alfa * brillo);
+      } else {
+        dibujarCirculo(rgb);
+      }
+      avisarFase(m.sesion.estimulos, e.iniciada ? g : null);
       if (ahora - ultimaCurva > 1000) { ultimaCurva = ahora; dibujarCurva(); }
     }
     raf = requestAnimationFrame(cuadro);
   }
+
+  // ------------------------------------------------------------ luz y sonido
+  /** Vibración y nota al empezar cada inhalación y cada exhalación (si se eligieron). */
+  function avisarFase(est, g) {
+    const f = g ? g.fase : null;
+    if (f === faseVista) return;
+    faseVista = f;
+    if (!f || !est) return;
+    const inhala = f === 'Inhala';
+    if (est.vibracion && brillo >= BRILLO_MIN_VIBRAR) vibrarFase(inhala);
+    if (est.sonido) campana(inhala, brillo * (est.volumen ?? 50) / 50);
+  }
+
+  /** Ondas binaurales: suenan toda la sesión (en la recuperación, solo en la vuelta a la calma). */
+  function actualizarBinaural(m, e) {
+    const b = m.sesion.estimulos?.binaural;
+    const seg = e.segmento;
+    const suena = b && e.iniciada && !e.terminada && (m.sesion.tipo !== 'recuperacion' || seg.clase === 'recuperacion');
+    if (!suena) { pararBinaural(); return; }
+    const hz = b.hz === 'programa' ? hzPrograma(seg, e.t) : b.hz;
+    if (!Number.isFinite(hz)) { pararBinaural(); return; }
+    binaural({ base: b.base, hz, volumen: (b.volumen / 100) * brilloEn(seg, e.t) });
+  }
+
+  /** Modo luz: solo el círculo o toda la pantalla, sin cifras. */
+  function actualizarLuz(m, e) {
+    const modo = m.sesion.estimulos?.pantalla;
+    const clase = e.segmento.clase;
+    const puede = !luzQuitada && (modo === 'circulo' || modo === 'completa') && e.iniciada
+      && !SIN_CIRCULO.includes(clase) && clase !== 'pregunta'
+      && (m.sesion.tipo !== 'recuperacion' || clase === 'recuperacion');
+    const nuevo = puede ? modo : '';
+    if (nuevo === luzActiva) return;
+    luzActiva = nuevo;
+    document.body.classList.toggle('luz-circulo', nuevo === 'circulo');
+    document.body.classList.toggle('luz-llena', nuevo === 'completa');
+    capaLuz.hidden = nuevo !== 'completa';
+    if (!nuevo) ocultarControles();
+    requestAnimationFrame(() => { dimensionar(); if (color.actual) dibujarCirculo(color.actual); });
+  }
+
+  function ocultarControles() {
+    clearTimeout(temporizadorControles);
+    document.body.classList.remove('luz-toque');
+  }
+  // en modo luz, tocar la pantalla muestra «Ver datos» y «Terminar» por unos segundos
+  document.addEventListener('click', () => {
+    if (!activo || !luzActiva) return;
+    document.body.classList.add('luz-toque');
+    clearTimeout(temporizadorControles);
+    temporizadorControles = setTimeout(ocultarControles, CONTROLES_LUZ_MS);
+  });
+  let veloVisto = null;             // el velo de Sueño sale una sola vez por sesión
+  $('velo-oscuro').addEventListener('click', () => { $('velo-oscuro').hidden = true; });
+  window.addEventListener('hashchange', () => { if (location.hash !== '#fin') $('velo-oscuro').hidden = true; });
+  $('btn-luz-datos').addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    luzQuitada = true;
+    if (app.motor) actualizarLuz(app.motor, app.motor.estado());
+  });
 
   // ------------------------------------------------------------ textos
   function etiquetaSesion(m, e) {
@@ -205,6 +285,7 @@ export function crearPantallaSesion(app) {
     }
     if (s.tipo === 'color') return s.color.nombre + (s.adaptativo ? ' · adaptativo' : '');
     if (s.tipo === 'interocepcion') return 'Interocepción';
+    if (s.tipo === 'programa') return `${PROGRAMAS[s.programa]?.nombre ?? 'Programa'} · ${e.segmento.color.nombre}`;
     if (s.tipo === 'recuperacion') {
       const et = e.segmento.etiqueta;
       return `Recuperación · ${et === 'Recuperación' ? 'Vuelta a la calma' : et}`;
@@ -348,6 +429,7 @@ export function crearPantallaSesion(app) {
     } else {
       fase = `${g.fase} ${Math.ceil(g.falta_s)}`;
       sub = tipo === 'calibracion' ? `Ritmo ${fmtNum(g.ritmo)} /min`
+        : tipo === 'programa' ? `Color ${seg.paso} de ${m.plan.length}`
         : clase === 'recuperacion' && m.sesion.reto === 'inmersion' ? INMERSION_FUERA : '';
     }
     poner('ses-fase', fase);
@@ -383,6 +465,11 @@ export function crearPantallaSesion(app) {
         poner('m-extra-unidad', '%');
       }
     }
+    // también aquí (cada 250 ms): si el navegador frena los fotogramas, los avisos siguen
+    brillo = brilloEn(seg, e.t);
+    avisarFase(m.sesion.estimulos, e.iniciada ? g : null);
+    actualizarLuz(m, e);
+    actualizarBinaural(m, e);
     actualizarBanda(e);
   }
 
@@ -427,32 +514,37 @@ export function crearPantallaSesion(app) {
 
   // ------------------------------------------------------------ terminar (dos toques)
   const btnTerminar = $('btn-terminar');
-  btnTerminar.addEventListener('click', () => {
+  const btnLuzTerminar = $('btn-luz-terminar');
+  const tocarTerminar = (ev) => {
+    ev.stopPropagation(); // en modo luz, que no reinicie el tiempo de los controles
     const m = app.motor;
     if (!m || m.terminada) return;
     const ahora = Date.now();
     if (ahora < confirmarHasta) {
       clearTimeout(temporizadorConfirmar);
-      btnTerminar.textContent = 'Guardando…';
-      btnTerminar.disabled = true;
+      for (const b of [btnTerminar, btnLuzTerminar]) { b.textContent = 'Guardando…'; b.disabled = true; }
       m.terminar(true);
       return;
     }
     pedirConfirmacion();
-  });
+    if (luzActiva) {                        // que los botones sigan a la vista mientras confirma
+      clearTimeout(temporizadorControles);
+      document.body.classList.add('luz-toque');
+      temporizadorControles = setTimeout(ocultarControles, VENTANA_CONFIRMAR_MS);
+    }
+  };
+  btnTerminar.addEventListener('click', tocarTerminar);
+  btnLuzTerminar.addEventListener('click', tocarTerminar);
   function pedirConfirmacion() {
     clearTimeout(temporizadorConfirmar);
     confirmarHasta = Date.now() + VENTANA_CONFIRMAR_MS;
-    btnTerminar.textContent = 'Toca otra vez para terminar';
-    btnTerminar.classList.add('confirmar');
+    for (const b of [btnTerminar, btnLuzTerminar]) { b.textContent = 'Toca otra vez para terminar'; b.classList.add('confirmar'); }
     temporizadorConfirmar = setTimeout(reiniciarBoton, VENTANA_CONFIRMAR_MS);
   }
   const confirmando = () => Date.now() < confirmarHasta;
   function reiniciarBoton() {
     confirmarHasta = 0;
-    btnTerminar.textContent = 'Terminar';
-    btnTerminar.classList.remove('confirmar');
-    btnTerminar.disabled = false;
+    for (const b of [btnTerminar, btnLuzTerminar]) { b.textContent = 'Terminar'; b.classList.remove('confirmar'); b.disabled = false; }
   }
 
   // ------------------------------------------------------------ ciclo de vida
@@ -472,6 +564,10 @@ export function crearPantallaSesion(app) {
     color.hexHacia = null;
     ultimoCuadro = 0;
     ultimaCurva = 0;
+    faseVista = null;
+    brillo = 1;
+    luzActiva = '';
+    luzQuitada = false;
     requestAnimationFrame(() => { dimensionar(); dibujarCurva(); });
     pedirWakeLock();
     actualizarTextos();
@@ -488,6 +584,12 @@ export function crearPantallaSesion(app) {
     clearTimeout(temporizadorConfirmar);
     clearTimeout(temporizadorDistraje);
     quitarFondo();
+    pararBinaural();
+    ocultarControles();
+    luzActiva = '';
+    document.body.classList.remove('luz-circulo', 'luz-llena');
+    capaLuz.hidden = true;
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     segVisto = null;
     for (const id of ['ses-aviso', 'ses-recordatorio', 'ses-pregunta', 'btn-entre', 'btn-sali', 'btn-distraje']) $(id).hidden = true;
     btnDistraje.textContent = 'Me distraje';
@@ -511,6 +613,11 @@ export function crearPantallaSesion(app) {
       return;
     }
     const s = r.sesion;
+    // Sueño terminado: la pantalla sigue oscura hasta que la toques
+    if (s.tipo === 'programa' && PROGRAMAS[s.programa]?.apagaAlFinal && !s.parcial && veloVisto !== s.id) {
+      veloVisto = s.id;
+      $('velo-oscuro').hidden = false;
+    }
     const res = s.resumen || {};
     const titulo = tituloFin(s);
     const datos = r.datos || app.datos;
@@ -519,6 +626,7 @@ export function crearPantallaSesion(app) {
     const esReto = s.tipo === 'recuperacion' || s.tipo === 'interocepcion';
     let detalle = NOMBRES_TIPO[s.tipo] || s.tipo;
     if (s.tipo === 'color') detalle = `${s.color.nombre}${s.adaptativo ? ' · ritmo adaptativo' : ''}`;
+    if (s.tipo === 'programa') detalle = `Programa ${PROGRAMAS[s.programa]?.nombre ?? ''}`;
     let html = `<h2 class="fin-titulo">${titulo}</h2>
       <p class="fin-sub">${esc(detalle)} · ${fmtNum(s.minutos, 1)} min</p>
       <div class="resumen">
@@ -530,7 +638,7 @@ export function crearPantallaSesion(app) {
     html += avisoFin(s, r.demo);
     if (r.demo) html += '<p class="nota">Sesión de demostración: no se guardó en el celular ni cambia tu ritmo.</p>';
     if (s.tipo === 'calibracion') html += htmlCalibracion(r);
-    if (s.tipo === 'bloques') html += htmlBloques(r.segmentos);
+    if (s.tipo === 'bloques' || s.tipo === 'programa') html += htmlBloques(r.segmentos);
     if (s.tipo === 'recuperacion') html += htmlRecuperacion(s, previas);
     else if (s.tipo === 'interocepcion') html += htmlInterocepcion(s, previas);
     else html += await htmlLineaBase(s, datos);

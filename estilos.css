@@ -242,3 +242,31 @@ body.en-sesion { transition: background-color .6s ease, color .6s ease; }
 .cmp-leyenda { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .85rem; color: var(--tenue); margin: 4px 0 0; }
 .cmp-leyenda .tenue { opacity: .5; }
 .cmp-reto { margin: 12px 0 4px; font-size: 1rem; }
+
+/* Programas: secuencia de colores */
+.secuencia { display: flex; height: 14px; border-radius: 7px; overflow: hidden; margin: 8px 0 4px; }
+.secuencia span { display: block; height: 100%; }
+.deslizador { width: 100%; min-height: 40px; accent-color: var(--acento); }
+
+/* Modo luz: solo el círculo o toda la pantalla, sin cifras */
+.luz-completa { position: fixed; inset: 0; z-index: 20; opacity: 0; pointer-events: none; }
+.luz-controles {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: none; gap: 12px; justify-content: center;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); background: rgba(0, 0, 0, .55);
+}
+body.luz-circulo, body.luz-llena { background: #000; }
+body.luz-circulo .barra, body.luz-llena .barra,
+body.luz-circulo .navegacion, body.luz-llena .navegacion { display: none; }
+body.luz-circulo #p-sesion > :not(#ses-circulo), body.luz-llena #p-sesion > * { display: none !important; }
+body.luz-circulo #ses-circulo {
+  position: fixed; inset: 0; max-width: none; aspect-ratio: auto; width: 100%; height: 100%; margin: 0; z-index: 20;
+}
+body.luz-toque .luz-controles { display: flex; }
+body.luz-toque .luz-controles .boton { flex: 1; max-width: 220px; }
+
+/* Final del programa Sueño: queda oscuro hasta tocar */
+.velo-oscuro {
+  position: fixed; inset: 0; z-index: 40; background: #000; display: grid; place-items: end center;
+  padding: 0 16px calc(32px + env(safe-area-inset-bottom));
+}
+.velo-oscuro p { color: #333; margin: 0; font-size: .95rem; }

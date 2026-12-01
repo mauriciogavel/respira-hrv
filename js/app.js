@@ -11,6 +11,10 @@ import { crearPantallaSesion } from './pantalla-sesion.js';
 import { crearPantallaComparar } from './pantalla-comparar.js';
 import { prepararAudio } from './sonido.js';
 import { $, fmtNum, fmtFecha, esc, FRIO_COMO } from './util.js';
+import {
+  PROGRAMAS, MINUTOS_PROGRAMA, SOLFEGGIO, TIPOS_CON_ESTIMULOS, ESTIMULOS_POR_DEFECTO, normalizarEstimulos,
+  estimulosDeSesion, bandaHz,
+} from './programas.js';
 
 export const AVISO = 'Esta app es una herramienta de bienestar y relajación. No diagnostica ni trata enfermedades. '
   + 'Si tienes una condición del corazón, consulta a tu médico antes de usarla.';
@@ -30,7 +34,7 @@ export const ADVERTENCIAS_RETO = {
     + 'La app no vigila tu seguridad. Que se pierda la señal en el agua es normal.',
   ],
 };
-const TIPOS = ['linea-base', 'calibracion', 'color', 'bloques', 'interocepcion', 'recuperacion'];
+const TIPOS = ['linea-base', 'calibracion', 'color', 'bloques', 'programa', 'interocepcion', 'recuperacion'];
 const RETOS = ['calculo', 'frio', 'inmersion'];
 
 const RUTAS = ['inicio', 'sesion', 'fin', 'comparar', 'ajustes'];
@@ -64,7 +68,19 @@ const eleccion = {
   reto: 'calculo',        // recuperación
   guiada: false,
   colorGuia: ESPECTRO[0], // recuperación guiada
+  programa: 'calma',
+  minutosPrograma: 20,
+  estimulos: { ...ESTIMULOS_POR_DEFECTO }, // luz y sonido
 };
+
+const NOTA_PROGRAMA = {
+  calma: 'La frecuencia binaural va de 12 a 7 Hz y vuelve a 10.',
+  sueno: 'La frecuencia binaural baja de 10 a 3 Hz. Al final, la luz y el sonido se apagan solos. No lo uses manejando.',
+};
+const HZ_PROGRAMA = 'En los programas, la frecuencia la marca el programa (Calma: de 12 a 7 Hz; Sueño: de 10 a 3 Hz).';
+const conEstimulos = () => TIPOS_CON_ESTIMULOS.includes(eleccion.tipo) && (eleccion.tipo !== 'recuperacion' || eleccion.guiada);
+const SENTIDO_BANDA = { delta: 'sueño profundo', theta: 'relajación profunda', alfa: 'relajación tranquila', SMR: 'calma atenta', beta: 'alerta' };
+const fmtHz = (hz) => `${fmtNum(hz, 1)} Hz · ${bandaHz(hz)}, ${SENTIDO_BANDA[bandaHz(hz)]}`;
 
 // ---------------------------------------------------------------- utilidades locales
 
@@ -190,6 +206,7 @@ function pintarEleccion() {
   $('op-bloques').hidden = eleccion.tipo !== 'bloques';
   $('op-interocepcion').hidden = eleccion.tipo !== 'interocepcion';
   $('op-recuperacion').hidden = eleccion.tipo !== 'recuperacion';
+  pintarProgramaYEstimulos();
   $('chip-fondo-oscuro').setAttribute('aria-checked', String(!eleccion.fondo));
   document.querySelectorAll('#op-retos .chip').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.reto === eleccion.reto)));
   $('op-guiada').checked = eleccion.guiada;
@@ -201,6 +218,49 @@ function pintarEleccion() {
   $('ini-aviso').hidden = true;
   const { adaptativo, ...recordar } = eleccion; // el ritmo adaptativo empieza apagado siempre
   guardarLocal('eleccion', recordar);
+}
+
+function pintarProgramaYEstimulos() {
+  const marcar = (sel, attr, valor) => document.querySelectorAll(sel)
+    .forEach((b) => b.setAttribute('aria-checked', String(b.dataset[attr] === String(valor))));
+  // programa
+  $('op-programa').hidden = eleccion.tipo !== 'programa';
+  marcar('#op-programas .chip', 'programa', eleccion.programa);
+  marcar('#op-minutos-programa .chip', 'min', eleccion.minutosPrograma);
+  const P = PROGRAMAS[eleccion.programa];
+  const total = P.pasos.reduce((a, x) => a + x.min, 0);
+  const barra = $('op-programa-colores');
+  barra.innerHTML = '';
+  for (const x of P.pasos) {
+    const sp = document.createElement('span');
+    sp.style.flex = String(x.min);
+    sp.style.background = x.color.hex;
+    sp.title = x.color.nombre;
+    barra.appendChild(sp);
+  }
+  $('op-programa-nota').textContent = `${P.pasos.map((x) => `${x.color.nombre} (${Math.round(100 * x.min / total)} %)`).join(' → ')}. `
+    + NOTA_PROGRAMA[eleccion.programa];
+  // luz y sonido
+  const est = eleccion.estimulos;
+  $('op-estimulos').hidden = !conEstimulos();
+  marcar('#op-pantalla .chip', 'pantalla', est.pantalla);
+  $('op-pantalla-nota').textContent = est.pantalla === 'normal' ? ''
+    : `${est.pantalla === 'completa' ? 'Toda la pantalla se enciende al inhalar y se oscurece al exhalar; en un cuarto oscuro ilumina el cuarto. ' : ''}`
+      + 'Sin cifras: toca la pantalla para ver «Terminar». La luz cambia despacio, al ritmo de la respiración: no parpadea.'
+      + (eleccion.tipo === 'recuperacion' ? ' En la recuperación se usa solo en la vuelta a la calma; el reto se ve normal.' : '');
+  $('op-vibracion').checked = est.vibracion;
+  $('op-sonido').checked = est.sonido;
+  $('op-binaural').checked = est.binaural;
+  $('op-binaural-detalle').hidden = !est.binaural;
+  $('op-volumen-caja').hidden = !est.binaural && !est.sonido;
+  marcar('#op-base .chip', 'base', est.base);
+  $('op-hz-caja').hidden = eleccion.tipo === 'programa';
+  $('op-hz-programa').hidden = eleccion.tipo !== 'programa';
+  $('op-hz-programa').textContent = HZ_PROGRAMA;
+  $('op-hz').value = String(est.hz);
+  $('op-hz-valor').textContent = fmtHz(est.hz);
+  $('op-volumen').value = String(est.volumen);
+  $('op-volumen-valor').textContent = `${est.volumen} %`;
 }
 
 function pintarBanda() {
@@ -341,7 +401,9 @@ function lanzarSesion() {
   try {
     motor = crearSesion({
       tipo: eleccion.tipo,
-      minutos: eleccion.tipo === 'linea-base' ? 5 : eleccion.minutos,
+      minutos: eleccion.tipo === 'linea-base' ? 5 : eleccion.tipo === 'programa' ? eleccion.minutosPrograma : eleccion.minutos,
+      programa: eleccion.tipo === 'programa' ? eleccion.programa : null,
+      estimulos: estimulosDeSesion(eleccion.tipo, eleccion.estimulos, { guiada: eleccion.guiada }),
       color: eleccion.tipo === 'interocepcion' ? eleccion.fondo
         : eleccion.tipo === 'recuperacion' ? (eleccion.guiada ? eleccion.colorGuia : null) : eleccion.color,
       colores: eleccion.colores,
@@ -359,6 +421,10 @@ function lanzarSesion() {
   }
   app.motor = motor;
   app.motorDemo = app.demo;
+  // modo luz: pantalla completa del celular (necesita el toque de «Empezar»)
+  if (motor.sesion.estimulos && motor.sesion.estimulos.pantalla !== 'normal') {
+    try { document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {}); } catch { /* sin pantalla completa */ }
+  }
   app.resultado = null;
   if (!app.motorDemo) app.banda?.modoSesion(true); // durante la sesión, reconectar sin límite
   if (app.motorDemo) {
@@ -407,6 +473,9 @@ function prepararInicio() {
     if (guardada.colorGuia?.hex) eleccion.colorGuia = colorDeHex(guardada.colorGuia.hex);
     if ([5, 10, 15].includes(guardada.minutos)) eleccion.minutos = guardada.minutos;
     if (guardada.color?.hex) eleccion.color = colorDeHex(guardada.color.hex);
+    if (Object.hasOwn(PROGRAMAS, guardada.programa)) eleccion.programa = guardada.programa;
+    if (MINUTOS_PROGRAMA.includes(guardada.minutosPrograma)) eleccion.minutosPrograma = guardada.minutosPrograma;
+    eleccion.estimulos = normalizarEstimulos(guardada.estimulos);
     if (Array.isArray(guardada.colores)) eleccion.colores = guardada.colores.filter((c) => c?.hex).slice(0, 4).map((c) => colorDeHex(c.hex));
   }
   document.querySelectorAll('.tipo').forEach((b) => b.addEventListener('click', () => { eleccion.tipo = b.dataset.tipo; pintarEleccion(); }));
@@ -418,6 +487,30 @@ function prepararInicio() {
   $('op-guiada').addEventListener('change', (e) => { eleccion.guiada = e.target.checked; pintarEleccion(); });
   $('chip-fondo-oscuro').addEventListener('click', () => { eleccion.fondo = null; paletaFondo.poner([]); pintarEleccion(); });
   $('op-adaptativo').addEventListener('change', (e) => { eleccion.adaptativo = e.target.checked; pintarEleccion(); });
+  // programas
+  document.querySelectorAll('#op-programas .chip').forEach((b) => b.addEventListener('click', () => { eleccion.programa = b.dataset.programa; pintarEleccion(); }));
+  document.querySelectorAll('#op-minutos-programa .chip').forEach((b) => b.addEventListener('click', () => { eleccion.minutosPrograma = Number(b.dataset.min); pintarEleccion(); }));
+  // luz y sonido
+  document.querySelectorAll('#op-pantalla .chip').forEach((b) => b.addEventListener('click', () => { eleccion.estimulos.pantalla = b.dataset.pantalla; pintarEleccion(); }));
+  for (const [id, clave] of [['op-vibracion', 'vibracion'], ['op-sonido', 'sonido'], ['op-binaural', 'binaural']]) {
+    $(id).addEventListener('change', (e) => { eleccion.estimulos[clave] = e.target.checked; pintarEleccion(); });
+  }
+  const bases = $('op-base');
+  for (const f of SOLFEGGIO) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip';
+    b.setAttribute('role', 'radio');
+    b.dataset.base = String(f);
+    b.textContent = `${f} Hz`;
+    b.addEventListener('click', () => { eleccion.estimulos.base = f; pintarEleccion(); });
+    bases.appendChild(b);
+  }
+  // los deslizadores solo actualizan su número mientras se mueven; al soltar se guarda
+  $('op-hz').addEventListener('input', (e) => { $('op-hz-valor').textContent = fmtHz(Number(e.target.value)); });
+  $('op-hz').addEventListener('change', (e) => { eleccion.estimulos.hz = Number(e.target.value); pintarEleccion(); });
+  $('op-volumen').addEventListener('input', (e) => { $('op-volumen-valor').textContent = `${e.target.value} %`; });
+  $('op-volumen').addEventListener('change', (e) => { eleccion.estimulos.volumen = Number(e.target.value); pintarEleccion(); });
   paletaColor = crearPaleta($('paleta-color'), { alCambiar: (c) => { eleccion.color = c; pintarEleccion(); } });
   paletaBloques = crearPaleta($('paleta-bloques'), { multiple: true, alCambiar: (l) => { eleccion.colores = l; pintarEleccion(); } });
   paletaFondo = crearPaleta($('paleta-fondo'), { alCambiar: (c) => { eleccion.fondo = c; pintarEleccion(); } });

@@ -30,7 +30,7 @@ const tresDecimales = (x) => Math.round(x * 1000) / 1000;
 /**
  * Crea una sesión.
  * opts: {tipo, minutos, color, colores, ritmo, adaptativo, persona, datos, ahora, rng, id, fabricaAdaptativo,
- * versionPlan, reto, guiada}. `ahora()` devuelve milisegundos (reloj de pared). `datos` es el objeto de abrirDatos().
+ * versionPlan, reto, guiada, programa, estimulos}. Programa: `programa` ('calma' | 'sueno') y `minutos` (10, 20, 30). `ahora()` devuelve milisegundos (reloj de pared). `datos` es el objeto de abrirDatos().
  * `versionPlan` (por defecto 2) solo cambia el plan de bloques; la 1 es el plan anterior.
  * Interocepción: `color` es el fondo (null = oscuro). Recuperación: `reto` ('calculo' | 'frio' | 'inmersion'),
  * y si `guiada`, la recuperación lleva `ritmo` y `color`. Estos dos tipos tienen segmentos abiertos: la
@@ -39,17 +39,17 @@ const tresDecimales = (x) => Math.round(x * 1000) / 1000;
 export function crearSesion({
   tipo, minutos = 5, color = null, colores = null, ritmo = 6, adaptativo = false, persona = '',
   datos, ahora = () => Date.now(), rng = Math.random, id, fabricaAdaptativo = crearAdaptativo,
-  versionPlan = VERSION_PLAN, reto = null, guiada = false,
+  versionPlan = VERSION_PLAN, reto = null, guiada = false, programa = null, estimulos = null,
 }) {
   const vivo = conPlanVivo(tipo);
-  const opcionesPlan = tipo === 'color' ? { minutos, color, ritmo }
+  const opcionesPlan = tipo === 'color' || tipo === 'programa' ? { minutos, color, ritmo, programa }
     : tipo === 'bloques' ? { colores, ritmo, version: versionPlan }
       : tipo === 'interocepcion' ? { color }
         : tipo === 'recuperacion' ? { reto, guiada, ritmo, ...(color ? { color } : {}) } : { minutos };
   const plan = planSesion(tipo, opcionesPlan, rng);
   // en interocepción y recuperación el plan cambia (abiertos que se cierran, tandas repetidas)
   const duracion = () => plan[plan.length - 1].fin_s;
-  const conRitmoSesion = tipo === 'color' || tipo === 'bloques';
+  const conRitmoSesion = tipo === 'color' || tipo === 'bloques' || tipo === 'programa';
   const esAdaptativa = tipo === 'color' && !!adaptativo;
   const creada = ahora();
 
@@ -74,7 +74,9 @@ export function crearSesion({
     guia: [],             // {t, ciclos, ritmo}: línea de tiempo de la guía
     marcas: [],           // {t, tipo: 'distraccion'}
     coherenciaSerie: [],  // {s, pct}, en paralelo a coherenciasPorSegundo
+    estimulos: estimulos ?? null, // luz y sonido elegidos (programas.js: estimulosDeSesion)
   };
+  if (tipo === 'programa') sesion.programa = programa;
   if (tipo === 'recuperacion') {
     Object.assign(sesion, { reto, guiada: !!guiada, colorRecuperacion: guiada ? plan[plan.length - 1].color : null });
   }
@@ -597,6 +599,7 @@ export function reconstruirPlan(s) {
     return planSesion('bloques', { colores: s.colores, ritmo: s.ritmo, version: s.versionPlan ?? 1 }, sinCambiarOrden);
   }
   if (s.tipo === 'color') return planSesion('color', { minutos: s.minutosPlan, color: s.color, ritmo: s.ritmo });
+  if (s.tipo === 'programa') return planSesion('programa', { programa: s.programa, minutos: s.minutosPlan, ritmo: s.ritmo });
   return planSesion(s.tipo, { minutos: s.minutosPlan });
 }
 
