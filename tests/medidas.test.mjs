@@ -308,3 +308,17 @@ test('reservaVagal: porcentaje sobre la línea base', () => {
   assert.equal(reservaVagal(30, 0), null);
   assert.equal(reservaVagal(30, undefined), null);
 });
+
+test('desfasePulsoRespiracion: guía sin ciclos da null y termina', () => {
+  const seg = { inicio_s: 0, fin_s: 150, ritmo: 6 };
+  const sinCiclos = Array.from({ length: 151 }, (_, t) => ({ t, ritmo: 6 }));
+  assert.equal(desfasePulsoRespiracion(latidosDePulso(pulsoConPico(0.4), 150), sinCiclos, seg), null);
+  assert.equal(cicloEn(sinCiclos, 5.5), null);
+});
+
+test('analizarDistracciones: una caída sostenida cuenta como una sola', () => {
+  const serie = Array.from({ length: 300 }, (_, i) => ({ s: i + 1, pct: i + 1 >= 100 && i + 1 <= 124 ? 30 : 70 }));
+  const a = analizarDistracciones(serie, [{ t: 105 }], 300);
+  assert.equal(a.caidas, 1);
+  assert.equal(a.coincidencias, 1);
+});

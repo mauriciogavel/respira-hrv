@@ -169,9 +169,10 @@ export function cicloEn(guia, t) {
     if (g.t >= t) { b = g; break; }
   }
   if (!a || !b) return null;
-  if (b.t === a.t) return a.ciclos;
+  if (b.t === a.t) return Number.isFinite(a.ciclos) ? a.ciclos : null;
   if (a.ritmo !== b.ritmo && b.t - a.t > 1.5) return null;
-  return a.ciclos + ((b.ciclos - a.ciclos) * (t - a.t)) / (b.t - a.t);
+  const c = a.ciclos + ((b.ciclos - a.ciclos) * (t - a.t)) / (b.t - a.t);
+  return Number.isFinite(c) ? c : null;
 }
 
 const PASO_FASE_S = 0.25;
@@ -214,7 +215,7 @@ export function desfasePulsoRespiracion(alineados, guia, seg) {
         n++;
       }
     }
-    i = j;
+    i = Math.max(j, i + 1);
   }
   if (n < 3) return null;
   const acople = Math.hypot(sumC, sumS) / n;
@@ -265,6 +266,7 @@ export function respuestaColor(alineados, tAparicion) {
 export function analizarDistracciones(serie, marcas, duracion_s) {
   const lista = (serie || []).slice().sort((a, b) => a.s - b.s);
   const inicios = [];
+  let ultimoDip = null;
   let desde = 0;
   for (let i = 0; i < lista.length; i++) {
     const { s, pct } = lista[i];
@@ -272,7 +274,9 @@ export function analizarDistracciones(serie, marcas, duracion_s) {
     let max = -Infinity;
     for (let k = desde; k < i; k++) if (lista[k].s < s && lista[k].pct > max) max = lista[k].pct;
     if (max === -Infinity || !(pct <= max - 20)) continue;
-    if (inicios.length && s - inicios[inicios.length - 1] < 20) continue;
+    // Encadenado: un segundo de caída a menos de 20 s del anterior es la misma caída.
+    if (ultimoDip !== null && s - ultimoDip < 20) { ultimoDip = s; continue; }
+    ultimoDip = s;
     inicios.push(s);
   }
   const ms = (marcas || []).filter((m) => m && Number.isFinite(m.t));
