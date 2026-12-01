@@ -1,6 +1,8 @@
 // Pantallas Sesión (círculo de la guía y curva del pulso) y Fin de sesión.
 import { ultimaLineaBase } from './sesion.js';
+import { lineaBaseDe } from './medidas.js';
 import { $, fmtNum, fmtEntero, fmtFecha, fmtReloj, esc, rgbDeHex, NOMBRES_TIPO } from './util.js';
+import { htmlMasMedidas, htmlRecuperacion, htmlInterocepcion, textoSugerencia, tituloFin, avisoFin } from './fin-medidas.js';
 import { pitido, prepararAudio } from './sonido.js';
 
 const TRANSICION_COLOR_MS = 1500;   // cambio de color siempre suave (≥ 1 s)
@@ -494,28 +496,44 @@ export function crearPantallaSesion(app) {
     }
     const s = r.sesion;
     const res = s.resumen || {};
-    const titulo = s.parcial ? 'Sesión terminada antes de tiempo' : 'Sesión terminada';
+    const titulo = tituloFin(s);
+    const datos = r.datos || app.datos;
+    let previas = [];
+    try { previas = (await datos.listarSesiones(s.persona)) || []; } catch { /* sin historial */ }
+    const esReto = s.tipo === 'recuperacion' || s.tipo === 'interocepcion';
     let detalle = NOMBRES_TIPO[s.tipo] || s.tipo;
     if (s.tipo === 'color') detalle = `${s.color.nombre}${s.adaptativo ? ' · ritmo adaptativo' : ''}`;
     let html = `<h2 class="fin-titulo">${titulo}</h2>
       <p class="fin-sub">${esc(detalle)} · ${fmtNum(s.minutos, 1)} min</p>
       <div class="resumen">
-        ${tarjetaValor('Pulso medio', fmtEntero(res.pulsoMedio), 'lpm')}
-        ${tarjetaValor('Variabilidad', fmtNum(res.rmssd, 1), 'ms')}
-        ${tarjetaValor('Coherencia media', fmtEntero(res.coherenciaMedia), '%')}
-        ${tarjetaValor('Tiempo en alta', fmtEntero(res.pctAlta), '%')}
+        ${s.tipo !== 'interocepcion' ? tarjetaValor('Pulso medio', fmtEntero(res.pulsoMedio), 'lpm') : ''}
+        ${s.tipo !== 'interocepcion' ? tarjetaValor('Variabilidad', fmtNum(res.rmssd, 1), 'ms') : ''}
+        ${esReto ? '' : tarjetaValor('Coherencia media', fmtEntero(res.coherenciaMedia), '%')}
+        ${esReto ? '' : tarjetaValor('Tiempo en alta', fmtEntero(res.pctAlta), '%')}
       </div>`;
-    if (s.faltaronDatos) {
-      html += '<p class="aviso-suave">Faltaron datos en parte de la sesión; se guardó como incompleta.</p>';
-    } else if (s.parcial) {
-      html += `<p class="nota">Se guardó como incompleta${s.tipo === 'color' ? ': no entra en la comparación de colores' : ''}.</p>`;
-    }
+    html += avisoFin(s, r.demo);
     if (r.demo) html += '<p class="nota">Sesión de demostración: no se guardó en el celular ni cambia tu ritmo.</p>';
     if (s.tipo === 'calibracion') html += htmlCalibracion(r);
     if (s.tipo === 'bloques') html += htmlBloques(r.segmentos);
-    html += await htmlLineaBase(s, r.datos || app.datos);
+    if (s.tipo === 'recuperacion') html += htmlRecuperacion(s, previas);
+    else if (s.tipo === 'interocepcion') html += htmlInterocepcion(s, previas);
+    else html += await htmlLineaBase(s, datos);
+    if (!esReto) {
+      html += htmlMasMedidas({ sesion: s, segmentos: r.segmentos, sugerencia: sugerenciaResonancia(s, previas),
+        hayLineaBase: !!lineaBaseDe(previas, s) });
+    }
     cont.innerHTML = html;
     $('btn-fin-comparar').hidden = r.demo || !(s.tipo === 'color' || s.tipo === 'bloques');
+  }
+
+  /** Sesión de color: desfase de hoy + ritmo de la última calibración completa con resonanciaFase. */
+  function sugerenciaResonancia(s, previas) {
+    if (s.tipo !== 'color') return '';
+    const grados = s.resumen?.medidas?.desfase?.grados;
+    const cal = previas.filter((x) => x.tipo === 'calibracion' && !x.parcial && x.calibracion?.resonanciaFase
+      && Number.isFinite(x.calibracion.resonanciaFase.ritmo))
+      .sort((a, b) => Date.parse(b.fecha) - Date.parse(a.fecha))[0];
+    return cal ? textoSugerencia(grados, cal.calibracion.resonanciaFase.ritmo) : '';
   }
 
   function tarjetaValor(rotulo, valor, unidad) {

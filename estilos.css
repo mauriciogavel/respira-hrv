@@ -225,3 +225,9 @@ body.en-sesion { transition: background-color .6s ease, color .6s ease; }
 @media (prefers-reduced-motion: reduce) {
   .barra-coh > div, .muestra .disco, .interruptor input, .interruptor input::after { transition: none; }
 }
+
+/* Más medidas (pantalla Fin) */
+.mas-medidas { background: var(--superficie); border: 1px solid var(--borde); border-radius: var(--radio); padding: 12px 16px; }
+.mas-medidas > summary { cursor: pointer; font-weight: 600; }
+.medidas-rejilla { display: grid; grid-template-columns: 1fr; gap: 12px; margin: 12px 0; }
+.medida .valor-medio { display: block; }

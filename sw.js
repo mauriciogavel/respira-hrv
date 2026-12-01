@@ -1,6 +1,6 @@
 // Service worker: guarda la app para que abra sin internet (primero la caché).
 // Al cambiar cualquier archivo de la app, subir la versión de CACHE.
-const CACHE = 'respira-hrv-v4';
+const CACHE = 'respira-hrv-v5';
 const ARCHIVOS = [
   './',
   './index.html',
@@ -18,8 +18,10 @@ const ARCHIVOS = [
   './js/datos.js',
   './js/datos-memoria.js',
   './js/demo.js',
+  './js/fin-medidas.js',
   './js/guia.js',
   './js/interocepcion.js',
+  './js/medidas-info.js',
   './js/medidas.js',
   './js/pantalla-comparar.js',
   './js/pantalla-sesion.js',
