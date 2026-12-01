@@ -124,28 +124,48 @@ export async function abrirDatos() {
 
     async importarJSON(obj) {
       validarRespaldo(obj);
-      const tx = bd.transaction(ALMACENES, 'readwrite');
-      const fin = transaccion(tx);
+      let tx;
+      let fin;
       try {
-        // latidos y segmentos usan clave automática: se reemplazan solo las sesiones que el archivo trae
+        tx = bd.transaction(ALMACENES, 'readwrite');
+        fin = transaccion(tx);
+      } catch (e) {
+        throw new Error('No se pudo importar la copia: ' + (e?.message || e));
+      }
+      const abortar = (e) => {
+        try { tx.abort(); } catch { /* ya cerrada */ }
+        fin.catch(() => {});
+        return new Error('No se pudo importar la copia: ' + (e?.message || e));
+      };
+      try {
+        // 1) claves viejas de latidos/segmentos que el archivo reemplaza (sin cursores)
+        const pendientes = [];
         for (const a of ['latidos', 'segmentos']) {
           const ids = new Set((obj[a] || []).map((x) => x.sesionId));
           const st = tx.objectStore(a);
           for (const id of ids) {
-            st.index('sesionId').openKeyCursor(IDBKeyRange.only(id)).onsuccess = (e) => {
-              const c = e.target.result;
-              if (c) { st.delete(c.primaryKey); c.continue(); }
-            };
+            pendientes.push({ st, req: st.index('sesionId').getAllKeys(IDBKeyRange.only(id)) });
           }
         }
-        for (const a of ALMACENES) {
-          const st = tx.objectStore(a);
-          for (const v of obj[a] || []) st.put(v);
+        // 2) con todas las claves en mano: primero los delete, luego los put (orden de la cola)
+        const aplicar = () => {
+          try {
+            for (const { st, req } of pendientes) for (const k of req.result) st.delete(k);
+            for (const a of ALMACENES) {
+              const st = tx.objectStore(a);
+              for (const v of obj[a] || []) st.put(v);
+            }
+          } catch (e) {
+            abortar(e);
+          }
+        };
+        let faltan = pendientes.length;
+        if (faltan === 0) aplicar();
+        for (const { req } of pendientes) {
+          req.onsuccess = () => { if (--faltan === 0) aplicar(); };
         }
       } catch (e) {
-        try { tx.abort(); } catch { /* ya cerrada */ }
-        fin.catch(() => {});
-        throw new Error('No se pudo importar la copia: ' + (e?.message || e));
+        throw abortar(e);
       }
       await fin;
     },
