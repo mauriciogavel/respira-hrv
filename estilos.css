@@ -179,12 +179,13 @@ main { max-width: 480px; margin: 0 auto; padding: 0 16px; }
 .cmp-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .cmp-nombre { font-weight: 600; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cmp-nombre .punto { width: 18px; height: 18px; margin: 0; flex: none; }
-.cmp-barra-fila { display: grid; grid-template-columns: 92px 1fr; gap: 8px; align-items: center; }
+.cmp-barra-fila { display: grid; grid-template-columns: 1fr; gap: 4px; }
+.cmp-barra-fila .rotulo { margin: 0; }
 .cmp-barra-fila.tenue { opacity: .35; }
 .cmp-pista { position: relative; height: 18px; background: var(--borde); border-radius: 9px; overflow: hidden; }
 .cmp-relleno { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 9px; }
 .cmp-rango { position: absolute; top: 7px; height: 4px; background: rgba(255,255,255,.75); border-radius: 2px; }
-.cmp-texto { grid-column: 2; font-size: .85rem; color: var(--tenue); font-variant-numeric: tabular-nums; }
+.cmp-texto { font-size: .85rem; color: var(--tenue); font-variant-numeric: tabular-nums; }
 .cmp-pocos { font-size: .85rem; color: #ffd59a; margin: 0; }
 .vacio { color: var(--tenue); text-align: center; padding: 24px 8px; }
 

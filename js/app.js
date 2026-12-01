@@ -3,7 +3,7 @@ import { abrirDatos } from './datos.js';
 import { conectarBanda } from './ble.js';
 import { iniciarDemo } from './demo.js';
 import { ESPECTRO } from './colores.js';
-import { crearSesion, columnasSegmentos, filaSegmento, columnasLatidos, filaLatido } from './sesion.js';
+import { crearSesion, columnasSegmentos, filaSegmento, columnasLatidos, filaLatido, reconciliarAbandonadas } from './sesion.js';
 import { columnasHistorial, filaHistorial, aCSV, resumenSesion } from './resumen.js';
 import { crearPantallaSesion } from './pantalla-sesion.js';
 import { crearPantallaComparar } from './pantalla-comparar.js';
@@ -164,7 +164,8 @@ function pintarEleccion() {
   const n = eleccion.colores.length;
   $('op-bloques-cuenta').textContent = `· llevas ${n} de 2 a 4`;
   $('ini-aviso').hidden = true;
-  guardarLocal('eleccion', eleccion);
+  const { adaptativo, ...recordar } = eleccion; // el ritmo adaptativo empieza apagado siempre
+  guardarLocal('eleccion', recordar);
 }
 
 function pintarBanda() {
@@ -305,12 +306,24 @@ function empezar() {
       app.demoActivo?.parar();
       app.demoActivo = null;
       app.motor = null;
+      eleccion.adaptativo = false;
       pantallaSesion.detener();
       cargarMiRitmo();
       if (location.hash === '#sesion') location.replace('#fin');
       else location.hash = '#fin';
     });
   location.hash = '#sesion';
+  history.pushState({ guardia: true }, '', '#sesion'); // «atrás» no sale de la sesión sin confirmar
+}
+
+/** Intento de salir de la sesión (atrás o cambio de dirección). Solo termina al confirmar. */
+function intentoSalir() {
+  if (pantallaSesion.confirmando()) {
+    app.motor.terminar(true);
+    return true;
+  }
+  pantallaSesion.pedirConfirmacion();
+  return false;
 }
 
 function prepararInicio() {
@@ -320,7 +333,6 @@ function prepararInicio() {
     if ([5, 10, 15].includes(guardada.minutos)) eleccion.minutos = guardada.minutos;
     if (guardada.color?.hex) eleccion.color = colorDeHex(guardada.color.hex);
     if (Array.isArray(guardada.colores)) eleccion.colores = guardada.colores.filter((c) => c?.hex).slice(0, 4).map((c) => colorDeHex(c.hex));
-    eleccion.adaptativo = !!guardada.adaptativo;
   }
   document.querySelectorAll('.tipo').forEach((b) => b.addEventListener('click', () => { eleccion.tipo = b.dataset.tipo; pintarEleccion(); }));
   document.querySelectorAll('#op-minutos .chip').forEach((b) => {
@@ -466,7 +478,11 @@ async function mostrar() {
   if (ruta === 'demo') { activarDemoDireccion(); location.replace('#inicio'); return; }
   if (!RUTAS.includes(ruta)) ruta = 'inicio';
   if (app.motor && !app.motor.terminada && ruta !== 'sesion') {
-    app.motor.terminar(true); // salir de la sesión (atrás) la guarda como incompleta
+    // salir con «atrás» o cambiando la dirección pide la misma confirmación que Terminar
+    if (!intentoSalir()) {
+      location.replace('#sesion');
+      history.pushState({ guardia: true }, '', '#sesion');
+    }
     return;
   }
   if (ruta === 'sesion' && !app.motor) { location.replace('#inicio'); return; }
@@ -510,6 +526,10 @@ async function arrancar() {
     app.datos = await abrirDatos();
     app.persona = (await app.datos.leerAjuste('persona', null)) || PERSONA_POR_DEFECTO;
     app.demoAjuste = !!(await app.datos.leerAjuste('demo', false));
+    try {
+      const n = await reconciliarAbandonadas(app.datos);
+      if (n) console.info(`Se completaron ${n} sesiones que quedaron sin terminar.`);
+    } catch (e) { console.error('No se pudieron completar las sesiones sin terminar', e); }
     if (!(await app.datos.leerAjuste('aviso-visto', false))) mostrarAvisoInicial();
   } catch (e) {
     console.error(e);
@@ -527,9 +547,15 @@ async function arrancar() {
   $('btn-fin-comparar').addEventListener('click', () => { location.hash = '#comparar'; });
 
   window.addEventListener('hashchange', () => { mostrar(); });
-  window.addEventListener('beforeunload', () => {
-    if (app.motor && !app.motor.terminada) app.motor.terminar(true);
+  window.addEventListener('popstate', () => {
+    // atrás desde la entrada de guardia: la dirección sigue en #sesion, no hay hashchange
+    if (!app.motor || app.motor.terminada || location.hash !== '#sesion') return;
+    if (!intentoSalir()) history.pushState({ guardia: true }, '', '#sesion');
   });
+  const guardarYa = () => { if (app.motor && !app.motor.terminada) app.motor.guardarAhora(); };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') guardarYa(); });
+  window.addEventListener('pagehide', guardarYa);
+  window.addEventListener('beforeunload', guardarYa);
   if (!location.hash || location.hash === '#demo' || ['#sesion', '#fin'].includes(location.hash)) {
     location.replace('#inicio');
   }

@@ -6,6 +6,7 @@ const TRANSICION_COLOR_MS = 1500;   // cambio de color siempre suave (≥ 1 s)
 const VEL_MAX_APERTURA = 0.6;       // por segundo: evita saltos de tamaño
 const APERTURA_QUIETA = 0.35;       // círculo quieto cuando no hay guía
 const RITMOS_CALIBRACION = [6.5, 6, 5.5, 5, 4.5];
+const VENTANA_CONFIRMAR_MS = 4000;
 
 export function crearPantallaSesion(app) {
   const lienzo = $('lienzo-circulo');
@@ -20,6 +21,7 @@ export function crearPantallaSesion(app) {
   let alfa = 0;
   const color = { desde: null, hacia: null, hexHacia: null, t0: 0, actual: null };
   let confirmarHasta = 0;
+  let anchoBarra = null;
   let temporizadorConfirmar = null;
 
   // ------------------------------------------------------------ pantalla encendida
@@ -54,7 +56,12 @@ export function crearPantallaSesion(app) {
       if (w && h && (c.width !== w || c.height !== h)) { c.width = w; c.height = h; }
     }
   }
-  window.addEventListener('resize', () => { if (activo) { dimensionar(); dibujarCurva(); } });
+  window.addEventListener('resize', () => {
+    if (!activo) return;
+    dimensionar();                       // cambiar el tamaño borra el lienzo: redibujar ya
+    if (color.actual) dibujarCirculo(color.actual);
+    dibujarCurva();
+  });
 
   // ------------------------------------------------------------ color suave
   function colorActual(hex, ahora) {
@@ -209,7 +216,9 @@ export function crearPantallaSesion(app) {
     poner('m-rmssd', fmtEntero(e.rmssd));
     poner('m-coh', fmtEntero(e.coherencia));
     poner('m-nivel', e.nivel ? `· ${e.nivel}` : '');
-    $('m-coh-barra').style.width = `${e.coherencia === null ? 0 : Math.max(0, Math.min(100, e.coherencia))}%`;
+    // solo cuando cambia: reasignarla reinicia la transición CSS y la barra se queda atrás
+    const ancho = `${e.coherencia === null ? 0 : Math.round(Math.max(0, Math.min(100, e.coherencia)))}%`;
+    if (ancho !== anchoBarra) { anchoBarra = ancho; $('m-coh-barra').style.width = ancho; }
     poner('m-ritmo', e.ritmo === null ? '—' : fmtNum(e.ritmo));
     if (m.sesion.tipo === 'bloques') {
       poner('m-extra-rotulo', 'Faltan');
@@ -244,11 +253,16 @@ export function crearPantallaSesion(app) {
       m.terminar(true);
       return;
     }
-    confirmarHasta = ahora + 3000;
+    pedirConfirmacion();
+  });
+  function pedirConfirmacion() {
+    clearTimeout(temporizadorConfirmar);
+    confirmarHasta = Date.now() + VENTANA_CONFIRMAR_MS;
     btnTerminar.textContent = 'Toca otra vez para terminar';
     btnTerminar.classList.add('confirmar');
-    temporizadorConfirmar = setTimeout(reiniciarBoton, 3000);
-  });
+    temporizadorConfirmar = setTimeout(reiniciarBoton, VENTANA_CONFIRMAR_MS);
+  }
+  const confirmando = () => Date.now() < confirmarHasta;
   function reiniciarBoton() {
     confirmarHasta = 0;
     btnTerminar.textContent = 'Terminar';
@@ -263,6 +277,7 @@ export function crearPantallaSesion(app) {
     reiniciarBoton();
     aperturaVis = APERTURA_QUIETA;
     alfa = 0;
+    anchoBarra = null;
     color.hexHacia = null;
     ultimoCuadro = 0;
     ultimaCurva = 0;
@@ -380,5 +395,8 @@ export function crearPantallaSesion(app) {
       </tbody></table></div>`;
   }
 
-  return { mostrar, detener, mostrarFin, actualizarBanda: () => { if (activo) actualizarBanda(); } };
+  return {
+    mostrar, detener, mostrarFin, pedirConfirmacion, confirmando,
+    actualizarBanda: () => { if (activo) actualizarBanda(); },
+  };
 }
