@@ -390,3 +390,41 @@ body.luz-toque .luz-controles .boton { flex: 1; max-width: 220px; }
 .fila-chevron { flex: none; color: var(--tenue); transition: transform .2s; }
 .fila-ajuste[open] > summary .fila-chevron { transform: rotate(90deg); }
 .fila-ajuste > .tarjeta { border: 0; border-top: 1px solid var(--borde); border-radius: 0; }
+
+/* Inicio al estilo «Pulso» */
+.fila-banda { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.fila-banda .saludo { margin: 0; font-size: .95rem; }
+.pildora-banda { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border: 1px solid var(--borde); border-radius: 999px; background: var(--superficie); min-width: 0; }
+.pildora-banda .estado-banda { font-size: .85rem; font-weight: 500; color: var(--tenue); white-space: nowrap; }
+.punto-estado { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tenue); }
+.punto-estado.conectada { background: var(--coh-alta); }
+.boton.chico { min-height: 38px; padding: 4px 14px; font-size: .9rem; width: auto; border-radius: 999px; }
+.estado-hoy .puntajes { margin-top: 6px; }
+.fila-chequeo { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #1e2a31; }
+.titulo-fila { font-weight: 600; font-size: 1.05rem; }
+.estado-hoy .enlace { margin: 0; min-height: 0; font-size: .85rem; }
+
+/* Sesión: coherencia, pulso en vivo, franja y acciones */
+.coh-titular { text-align: center; }
+.coh-fila { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.valor-titular { font-size: 3rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.coh-titular .barra-coh { margin: 6px auto 0; max-width: 320px; }
+.en-fila { font-size: .9rem; color: var(--tenue); }
+.en-fila b { color: var(--texto); font-weight: 700; }
+.fila-stats { display: flex; justify-content: space-between; gap: 8px; margin-top: 10px; font-size: .85rem; color: var(--tenue); }
+.fila-stats b { color: var(--texto); font-variant-numeric: tabular-nums; }
+.botones-ses { display: flex; gap: 10px; }
+.botones-ses .boton { flex: 1; width: auto; }
+.botones-ses #btn-distraje { width: auto; }
+
+/* Tendencia: una fila por puntaje */
+.fila-serie { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; }
+.fila-serie-texto { display: flex; flex-direction: column; min-width: 0; flex: none; width: 108px; }
+.valor-serie { font-size: 1.9rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.delta { font-size: .8rem; font-weight: 600; color: var(--coh-alta); margin-left: 2px; }
+.mini { flex: 1; min-width: 0; height: 44px; }
+.mini .linea { fill: none; stroke: var(--serie); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.fila-enlace { display: flex; align-items: center; justify-content: space-between; color: var(--texto); text-decoration: none; font-weight: 500; min-height: 56px; }
+#ten-series { display: none; }
+
+.delta.malo { color: var(--coh-baja); }

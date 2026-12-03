@@ -21,30 +21,31 @@
   <main>
     <!-- Inicio -->
     <section id="p-inicio" class="pantalla" hidden>
-      <p class="saludo">Hola, <strong id="ini-persona">Mauro</strong></p>
-
-      <div class="tarjeta banda-fila">
-        <div class="fila-tarjeta">
-          <div>
-            <div id="ini-banda" class="estado-banda">Sin conectar</div>
-            <div id="ini-pulso" class="nota"></div>
-          </div>
-          <button id="btn-conectar" class="boton secundario" type="button">Conectar</button>
+      <div class="fila-banda">
+        <p class="saludo">Hola, <strong id="ini-persona">Mauro</strong></p>
+        <div class="pildora-banda">
+          <span id="ini-banda-punto" class="punto-estado" aria-hidden="true"></span>
+          <span id="ini-banda" class="estado-banda">Sin conectar</span>
+          <button id="btn-conectar" class="boton secundario chico" type="button">Conectar</button>
         </div>
-        <p id="ini-banda-ayuda" class="nota aviso-suave" hidden></p>
+      </div>
+      <p id="ini-pulso" class="nota centro"></p>
+      <p id="ini-banda-ayuda" class="nota aviso-suave" hidden></p>
+
+      <div class="tarjeta estado-hoy" id="ini-estado">
+        <div class="fila-tarjeta">
+          <span class="nota">Tu estado de hoy</span>
+          <a id="ini-ver-tendencia" class="enlace" href="#tendencia" hidden>Ver tendencia</a>
+        </div>
+        <div id="ini-puntajes" class="puntajes"></div>
       </div>
 
-
-      <div class="tarjeta" id="ini-chequeo">
-        <div class="fila-tarjeta">
-          <div>
-            <div class="rotulo">Chequeo de hoy</div>
-            <div id="ini-chequeo-nota" class="nota">2 minutos, sentado y quieto.</div>
-          </div>
-          <button id="btn-chequeo" class="boton secundario" type="button">Hacer chequeo</button>
+      <div class="tarjeta fila-chequeo" id="ini-chequeo">
+        <div>
+          <div class="titulo-fila">Chequeo de 2 minutos</div>
+          <div id="ini-chequeo-nota" class="nota">Aún no lo hiciste hoy</div>
         </div>
-        <div id="ini-puntajes" class="puntajes" hidden></div>
-        <a id="ini-ver-tendencia" class="enlace" href="#tendencia" hidden>Ver tendencia</a>
+        <button id="btn-chequeo" class="boton principal chico" type="button">Medir</button>
       </div>
 
       <h2 class="titulo-seccion rotulo-seccion">Respirar</h2>
@@ -176,29 +177,29 @@
       <p id="ses-recordatorio" class="ses-aviso ses-alerta" role="alert" hidden>¿Ya saliste del agua? Toca «Salí».</p>
       <button id="btn-entre" class="boton principal grande" type="button" hidden>Entré</button>
       <button id="btn-sali" class="boton principal grande" type="button" hidden>Salí</button>
-      <button id="btn-distraje" class="boton secundario" type="button" hidden>Me distraje</button>
-      <div id="ses-metricas" class="metricas">
-        <div class="metrica"><span class="rotulo">Pulso</span><span id="m-pulso" class="valor-grande">—</span><span class="unidad">lpm</span></div>
-        <div class="metrica"><span class="rotulo">Variabilidad</span><span id="m-rmssd" class="valor-grande">—</span><span class="unidad">ms</span></div>
-        <div class="metrica metrica-ancha">
-          <span class="rotulo">Coherencia <span id="m-nivel" class="nivel"></span></span>
-          <div class="fila-coh"><span id="m-coh" class="valor-grande">—</span><span class="unidad">%</span></div>
-          <div class="barra-coh"><div id="m-coh-barra"></div></div>
-        </div>
-        <div class="metrica"><span class="rotulo">Ritmo</span><span id="m-ritmo" class="valor-grande">—</span><span class="unidad">/min</span></div>
-        <div class="metrica"><span class="rotulo" id="m-extra-rotulo">Faltan</span><span id="m-extra" class="valor-grande">—</span><span class="unidad" id="m-extra-unidad"></span></div>
+      <div id="ses-metricas" class="coh-titular">
+        <div class="coh-fila"><span id="m-coh" class="valor-titular">—</span><span class="unidad">%</span><span id="m-nivel" class="nivel"></span></div>
+        <div class="barra-coh"><div id="m-coh-barra"></div></div>
+      </div>
+      <div id="ses-curva" class="tarjeta curva">
+        <div class="fila-tarjeta"><span class="rotulo">Pulso en vivo</span><span class="en-fila"><b id="m-pulso">—</b> lpm</span></div>
+        <canvas id="lienzo-curva" aria-hidden="true"></canvas>
       </div>
       <div id="ses-franja" class="tarjeta franja">
         <div class="fila-tarjeta"><span class="rotulo">Últimos 5 minutos</span><span class="leyenda-coh"><b class="l-baja">baja</b> · <b class="l-media">media</b> · <b class="l-alta">alta</b></span></div>
         <div id="ses-franja-barras" class="franja-barras" role="img" aria-label="Coherencia de los últimos 5 minutos"></div>
-      </div>
-      <div id="ses-curva" class="tarjeta curva">
-        <div class="rotulo">Pulso del último minuto</div>
-        <canvas id="lienzo-curva" aria-hidden="true"></canvas>
+        <div class="fila-stats">
+          <span>Ritmo <b id="m-ritmo">—</b> /min</span>
+          <span><span id="m-extra-rotulo">Faltan</span> <b id="m-extra">—</b> <span id="m-extra-unidad"></span></span>
+          <span>VFC <b id="m-rmssd">—</b> ms</span>
+        </div>
       </div>
       <p id="ses-banda" class="nota centro"></p>
       <button id="btn-reconectar" class="boton secundario" type="button" hidden>Reconectar</button>
-      <button id="btn-terminar" class="boton peligro" type="button">Terminar</button>
+      <div class="botones-ses">
+        <button id="btn-distraje" class="boton secundario" type="button" hidden>Me distraje</button>
+        <button id="btn-terminar" class="boton peligro" type="button">Terminar</button>
+      </div>
     </section>
 
     <div id="luz-completa" class="luz-completa" hidden></div>

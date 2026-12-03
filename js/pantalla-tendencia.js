@@ -87,6 +87,32 @@ export function htmlCalendarioCoherencia(sesiones, hoyIso, dias = 28) {
     + '<p class="leyenda-cal"><b class="l-baja">■</b> Baja <b class="l-media">■</b> Media <b class="l-alta">■</b> Alta <b class="l-nada">■</b> Sin sesión</p></div>';
 }
 
+// ------------------------------------------------------------ filas con mini-gráfico
+
+/** Una fila por puntaje: valor más reciente, cambio frente a la semana anterior y su línea. */
+export function htmlFilasTendencia(serie, { dias, hoyIso }) {
+  const lista = diasDelRango(dias, hoyIso);
+  const indice = new Map(lista.map((d, i) => [d, i]));
+  const W = 200;
+  const H = 44;
+  return PUNTAJES.map((p) => {
+    const pts = serie.filter((s) => indice.has(s.dia) && finito(s[p.id])).map((s) => ({ i: indice.get(s.dia), v: s[p.id] }));
+    if (!pts.length) return '';
+    const x = (i) => (lista.length === 1 ? W / 2 : 2 + ((W - 4) * i) / (lista.length - 1));
+    const y = (v) => 4 + (H - 8) * (1 - v / 100);
+    const d = pts.map((q, k) => `${k ? 'L' : 'M'}${x(q.i).toFixed(1)},${y(q.v).toFixed(1)}`).join('');
+    const c = cambioSemanal(serie, p.id, hoyIso);
+    const delta = c ? Math.round(c.delta) : null;
+    const malo = p.id === 'estres' ? delta > 0 : delta < 0;   // más estrés o menos energía son cambios en contra
+    const flecha = delta === null ? '' : Math.abs(delta) < 5 ? `<span class="delta">= ${Math.abs(delta)}</span>`
+      : `<span class="delta${malo ? ' malo' : ''}">${delta > 0 ? '↑' : '↓'} ${Math.abs(delta)}</span>`;
+    return `<div class="tarjeta fila-serie serie-${p.id}"><div class="fila-serie-texto"><span class="nota">${esc(p.nombre)}</span>`
+      + `<span class="valor-serie">${fmtEntero(pts[pts.length - 1].v)} ${flecha}</span></div>`
+      + `<svg viewBox="0 0 ${W} ${H}" class="mini" role="img" aria-label="${esc(p.nombre)}: línea de los últimos ${dias} días">`
+      + `<path d="${d}" class="linea"/></svg></div>`;
+  }).join('');
+}
+
 // ------------------------------------------------------------ gráfico
 
 export const GRAFICO = Object.freeze({ ancho: 360, alto: 210, izq: 30, der: 106, arriba: 12, abajo: 26 });
@@ -228,12 +254,14 @@ export function crearPantallaTendencia(app, datosVista) {
     const serie = serieDiaria(sesiones, vista.dias, hoyIso);
     const ids = vista.serie === 'todas' ? PUNTAJES.map((x) => x.id) : [vista.serie];
     const ultimo = todos[todos.length - 1];
-    let html = htmlResumenTendencia(serieDiaria(sesiones, 90, hoyIso), hoyIso) + calendario;
-    if (!serie.length) {
-      html += `<div class="tarjeta"><p class="nota">No hay chequeos en los últimos ${vista.dias} días.</p></div>`;
-    } else {
-      html += `<div class="tarjeta grafico-caja"><div class="rotulo">Últimos ${vista.dias} días</div>`
-        + `${svgTendencia(serie, { dias: vista.dias, hoyIso, ids })}<div class="tooltip" role="status" hidden></div></div>`;
+    let html = serie.length ? htmlFilasTendencia(serie, { dias: vista.dias, hoyIso })
+      : `<div class="tarjeta"><p class="nota">No hay chequeos en los últimos ${vista.dias} días.</p></div>`;
+    html += calendario;
+    html += '<a class="tarjeta fila-enlace" href="#comparar"><span>Comparar colores</span><span aria-hidden="true">›</span></a>';
+    if (serie.length) {
+      html += '<details class="mas-medidas"><summary>Ver gráfico detallado</summary>'
+        + `<div class="grafico-caja"><div class="rotulo">Últimos ${vista.dias} días</div>`
+        + `${svgTendencia(serie, { dias: vista.dias, hoyIso, ids })}<div class="tooltip" role="status" hidden></div></div></details>`;
     }
     const ref = ultimo.resumen.chequeo.referencia;
     if (ref && !ref.personal) html += `<p class="nota">${esc(notaReferencia(ref))}</p>`;

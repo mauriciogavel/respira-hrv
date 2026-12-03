@@ -280,6 +280,7 @@ function pintarProgramaYEstimulos() {
 function pintarBanda() {
   const demo = app.demo;
   $('etiqueta-demo').hidden = !demo;
+  $('ini-banda-punto').classList.toggle('conectada', !!(demo || app.banda));
   const btn = $('btn-conectar');
   if (demo) {
     $('ini-banda').textContent = 'Modo demostración';
@@ -325,14 +326,13 @@ async function pintarChequeoHoy() {
   const nota = $('ini-chequeo-nota');
   $('ini-ver-tendencia').hidden = !dias.length;
   if (deHoy) {
-    nota.textContent = 'Ya lo hiciste hoy.';
+    nota.textContent = 'Ya lo hiciste hoy';
     $('btn-chequeo').textContent = 'Repetir';
     $('ini-puntajes').innerHTML = htmlPuntajes(deHoy.resumen.chequeo.puntajes, { compacto: true });
-    $('ini-puntajes').hidden = false;
   } else {
-    nota.textContent = '2 minutos, sentado y quieto. Mejor cada mañana, a la misma hora.';
-    $('btn-chequeo').textContent = 'Hacer chequeo';
-    $('ini-puntajes').hidden = true;
+    nota.textContent = 'Aún no lo hiciste hoy · sentado y quieto';
+    $('btn-chequeo').textContent = 'Medir';
+    $('ini-puntajes').innerHTML = htmlPuntajes({ estres: null, energia: null, recuperacion: null }, { compacto: true });
   }
 }
 
