@@ -7,6 +7,7 @@ import { pitido, prepararAudio, campana, vibrarFase, binaural, pararBinaural, to
 import { PROGRAMAS, hzPrograma, brilloEn, luzPantalla } from './programas.js';
 import { ASENTAMIENTO_CHEQUEO_S } from './chequeo.js';
 import { htmlChequeoFin } from './pantalla-tendencia.js';
+import { htmlResumenCoherencia } from './fin-coherencia.js';
 
 const TRANSICION_COLOR_MS = 1500;   // cambio de color siempre suave (≥ 1 s)
 const VEL_MAX_APERTURA = 0.6;       // por segundo: evita saltos de tamaño
@@ -681,14 +682,15 @@ export function crearPantallaSesion(app) {
     if (s.tipo === 'color') detalle = `${s.color.nombre}${s.adaptativo ? ' · ritmo adaptativo' : ''}`;
     if (s.tipo === 'libre') detalle = 'Respiración libre · ritmo adaptativo';
     if (s.tipo === 'programa') detalle = `Programa ${PROGRAMAS[s.programa]?.nombre ?? ''}`;
+    const resumenNuevo = esReto || esChequeo ? '' : htmlResumenCoherencia(s);
     let html = `<h2 class="fin-titulo">${titulo}</h2>
       <p class="fin-sub">${esc(detalle)} · ${fmtNum(s.minutos, 1)} min</p>
-      <div class="resumen">
+      ${resumenNuevo || `<div class="resumen">
         ${s.tipo !== 'interocepcion' ? tarjetaValor('Pulso medio', fmtEntero(res.pulsoMedio), 'lpm') : ''}
         ${s.tipo !== 'interocepcion' ? tarjetaValor('Variabilidad', fmtNum(res.rmssd, 1), 'ms') : ''}
         ${esReto || esChequeo ? '' : tarjetaValor('Coherencia media', fmtEntero(res.coherenciaMedia), '%')}
         ${esReto || esChequeo ? '' : tarjetaValor('Tiempo en alta', fmtEntero(res.pctAlta), '%')}
-      </div>`;
+      </div>`}`;
     html += avisoFin(s, r.demo);
     if (r.demo) html += '<p class="nota">Sesión de demostración: no se guardó en el celular ni cambia tu ritmo.</p>';
     if (s.tipo === 'calibracion') html += htmlCalibracion(r);

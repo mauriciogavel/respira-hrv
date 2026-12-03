@@ -428,3 +428,16 @@ body.luz-toque .luz-controles .boton { flex: 1; max-width: 220px; }
 #ten-series { display: none; }
 
 .delta.malo { color: var(--coh-baja); }
+
+/* Resumen de coherencia al terminar */
+.fin-heroe { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 18px 16px; }
+.numero-heroe { font-size: 5.5rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.pildora-nivel { padding: 4px 14px; border-radius: 999px; font-size: .85rem; font-weight: 700; color: var(--acento-texto); letter-spacing: .03em; }
+.barra-zonas { display: flex; height: 16px; border-radius: 8px; overflow: hidden; margin-top: 10px; }
+.barra-zonas i { display: block; min-width: 0; }
+.leyenda-zonas { display: flex; justify-content: space-between; margin-top: 8px; font-size: .85rem; }
+.linea-sesion { width: 100%; height: auto; display: block; margin-top: 8px; }
+.linea-sesion .zona-alta { fill: var(--coh-alta); opacity: .14; }
+.linea-sesion .zona-media { fill: var(--coh-media); opacity: .14; }
+.linea-sesion .zona-baja { fill: var(--coh-baja); opacity: .14; }
+.linea-sesion .trazo { fill: none; stroke: var(--texto); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
