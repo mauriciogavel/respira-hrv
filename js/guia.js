@@ -95,6 +95,9 @@ export function planSesion(tipo, opts = {}, rng = Math.random) {
   if (tipo === 'color') {
     return [seg(0, opts.minutos * 60, opts.ritmo, opts.color, opts.color.nombre, true)];
   }
+  if (tipo === 'libre') {
+    return [seg(0, opts.minutos * 60, opts.ritmo, BLANCO, 'Respiración libre', true)];
+  }
   if (tipo === 'bloques') {
     const { colores, ritmo, version = 2 } = opts;
     if (!Array.isArray(colores) || colores.length < 2 || colores.length > 4) {

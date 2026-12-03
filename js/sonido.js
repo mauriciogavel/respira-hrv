@@ -144,3 +144,45 @@ export function pararBinaural() {
     setTimeout(() => { try { b.gan.disconnect(); } catch { /* ya */ } }, 2500);
   } catch { /* sin audio */ }
 }
+
+// ---------------------------------------------------------------- tonos de coherencia
+// Como los tonos de Inner Balance (uno cada 5 s según el nivel), pero con un número de notas que
+// se cuenta con los ojos cerrados: baja = 1 nota grave, media = 2 ascendentes, alta = 3 ascendentes.
+// Son notas «triangulares» y cortas, distintas de las campanas de inhalar y exhalar.
+
+const NOTAS_COHERENCIA = {
+  baja: [262],
+  media: [392, 494],
+  alta: [523, 659, 784],
+};
+const NOTA_COH_S = 0.2;
+const SEPARA_COH_S = 0.17;
+
+/** Frecuencias (Hz) del tono de un nivel de coherencia; vacío si el nivel no es 'baja', 'media' o 'alta'. */
+export function notasCoherencia(nivel) {
+  return (NOTAS_COHERENCIA[nivel] ?? []).slice();
+}
+
+/** Suena el tono del nivel. `volumen` de 0 a 2 (1 = volumen al 50 %). Nunca lanza. */
+export function tonoCoherencia(nivel, volumen = 1) {
+  try {
+    const notas = notasCoherencia(nivel);
+    const ctx = notas.length && volumen > 0.01 ? prepararAudio() : null;
+    if (!ctx) return;
+    const pico = 0.14 * Math.min(2, volumen);
+    const t0 = ctx.currentTime + 0.02;
+    notas.forEach((f, i) => {
+      const ini = t0 + i * SEPARA_COH_S;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, ini);
+      g.gain.exponentialRampToValueAtTime(pico, ini + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, ini + NOTA_COH_S);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(ini);
+      osc.stop(ini + NOTA_COH_S + 0.01);
+    });
+  } catch { /* sin audio */ }
+}

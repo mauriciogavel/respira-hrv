@@ -34,6 +34,7 @@ export function rgbDeHex(hex) {
 export const NOMBRES_TIPO = {
   'linea-base': 'Línea base',
   calibracion: 'Calibración',
+  libre: 'Respiración libre',
   color: 'Un color',
   bloques: 'Bloques de color',
   interocepcion: 'Interocepción',

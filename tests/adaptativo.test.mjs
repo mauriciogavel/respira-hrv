@@ -126,3 +126,61 @@ test('nunca sale de [4.5, 7] con coherencia aleatoria', () => {
     assert.ok(r.every((x) => x >= 4.5 && x <= 7));
   }
 });
+
+// --- modo libre: seguir el ritmo del pico ----------------------------------------------------
+// Una muestra por segundo con coherencia `c` y ritmo del pico `p` (en /min).
+function simularPico(a, desde, hasta, c, p) {
+  const out = [];
+  for (let t = desde; t <= hasta; t++) out.push(a.evaluar(t, c, p));
+  return out;
+}
+
+test('libre: con coherencia media o mejor y el pico más rápido, el ritmo sube un paso por minuto', () => {
+  const a = crearAdaptativo(5.5, { sigueRitmo: true, umbralMedia: 40 });
+  simularPico(a, 0, 59, 60, 6.5);
+  assert.equal(a.ritmo, 5.5, 'antes del primer minuto no cambia');
+  simularPico(a, 60, 60, 60, 6.5);
+  assert.equal(a.ritmo, 5.75);
+  simularPico(a, 61, 120, 60, 6.5);
+  assert.equal(a.ritmo, 6);
+});
+
+test('libre: no pasa del pico (el último paso es solo lo que falta) ni se mueve por diferencias pequeñas', () => {
+  const a = crearAdaptativo(6, { sigueRitmo: true });
+  simularPico(a, 0, 60, 60, 6.1);       // diferencia 0,1: llega justo al mínimo ajuste
+  assert.ok(a.ritmo > 6 && a.ritmo <= 6.1 + 1e-9);
+  const b = crearAdaptativo(6, { sigueRitmo: true });
+  simularPico(b, 0, 130, 60, 6.05);     // diferencia 0,05: se queda
+  assert.equal(b.ritmo, 6);
+});
+
+test('libre: con coherencia baja no sigue al pico', () => {
+  const a = crearAdaptativo(5.5, { sigueRitmo: true, umbralMedia: 50 });
+  simularPico(a, 0, 125, 45, 6.5);       // estable y debajo del umbral: tampoco hay caída que probar
+  assert.equal(a.ritmo, 5.5);
+});
+
+test('libre: sin ritmo del pico (null) no se mueve, y el pico fuera de rango se limita a 4,5–7', () => {
+  const a = crearAdaptativo(6, { sigueRitmo: true });
+  simularPico(a, 0, 125, 60, null);
+  assert.equal(a.ritmo, 6);
+  const b = crearAdaptativo(6.75, { sigueRitmo: true });
+  simularPico(b, 0, 600, 60, 12);
+  assert.equal(b.ritmo, 7);
+  const c = crearAdaptativo(4.75, { sigueRitmo: true });
+  simularPico(c, 0, 600, 60, 2);
+  assert.equal(c.ritmo, 4.5);
+});
+
+test('sin sigueRitmo (sesiones de un color) el ritmo del pico se ignora', () => {
+  const a = crearAdaptativo(5.5);
+  simularPico(a, 0, 300, 60, 6.5);
+  assert.equal(a.ritmo, 5.5);
+});
+
+test('libre: conserva la prueba de ±0,25 cuando la coherencia cae tres minutos seguidos', () => {
+  const a = crearAdaptativo(6, { sigueRitmo: true, umbralMedia: 80 }); // umbral alto: aquí nunca sigue al pico
+  for (let t = 0; t <= 180; t++) a.evaluar(t, caidas(t), 6);
+  assert.equal(a.enPrueba, true, 'tras dos caídas seguidas arranca la prueba');
+  assert.equal(a.ritmo, 5.75);
+});

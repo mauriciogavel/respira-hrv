@@ -156,3 +156,12 @@ test('comparar: ritmos usados por color, sin repetir y ordenados', () => {
   assert.deepEqual(a.find((x) => x.color === 'Azul').ritmos, [6]);
   assert.deepEqual(compararColores(sesiones, segs, { fuente: 'entre' })[0].ritmos, [6]);
 });
+
+test('resumenSesion: «tiempo en alta» usa el umbral del nivel de reto de la sesión (70 si no tiene)', () => {
+  const coh = [50, 60, 75, 85, 90];
+  assert.equal(resumenSesion({ coherenciasPorSegundo: coh }).pctAlta, 60);
+  assert.equal(resumenSesion({ coherenciasPorSegundo: coh, nivelReto: 'facil' }).pctAlta, 60);
+  assert.equal(resumenSesion({ coherenciasPorSegundo: coh, nivelReto: 'medio' }).pctAlta, 40);
+  assert.equal(resumenSesion({ coherenciasPorSegundo: coh, nivelReto: 'dificil' }).pctAlta, 20);
+  assert.equal(resumenSesion({ coherenciasPorSegundo: coh, nivelReto: 'muy-facil' }).pctAlta, 80);
+});

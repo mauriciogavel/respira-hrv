@@ -1,6 +1,6 @@
 // Motor de sesión sin DOM: reloj de latidos, métricas por segundo, segmentos,
 // guía sin saltos, ritmo adaptativo y guardado. Se prueba en Node.
-import { crearFiltro, rmssd, coherencia, nivelCoherencia } from './calc.js';
+import { crearFiltro, rmssd, coherencia, nivelCoherencia, nivelReto as buscarNivelReto, NIVEL_RETO_POR_DEFECTO } from './calc.js';
 import { faseGuia, planSesion, metricasSegmento, elegirRitmo } from './guia.js';
 import { crearAdaptativo } from './adaptativo.js';
 import { resumenSesion } from './resumen.js';
@@ -20,8 +20,7 @@ const GUARDAR_CADA_S = 10;
 const MARGEN_CALIBRACION = 0.25;
 const COBERTURA_MIN = 0.8;    // menos tiempo con latidos aceptados → la sesión queda incompleta
 const RITMOS_MIN_CALIBRACION = 4; // de los 5 ritmos, cuántos deben tener coherencia
-const ALTA_PCT = 70;          // coherencia alta en vivo…
-const ALTA_SEGUIDOS = 10;     // …durante estos segundos seguidos
+const ALTA_SEGUIDOS = 10;     // coherencia alta en vivo (umbral del nivel de reto) durante estos segundos seguidos
 const VERSION_METRICAS = 2;
 const VERSION_PLAN = 2;
 
@@ -40,17 +39,19 @@ export function crearSesion({
   tipo, minutos = 5, color = null, colores = null, ritmo = 6, adaptativo = false, persona = '',
   datos, ahora = () => Date.now(), rng = Math.random, id, fabricaAdaptativo = crearAdaptativo,
   versionPlan = VERSION_PLAN, reto = null, guiada = false, programa = null, estimulos = null,
+  nivelReto = NIVEL_RETO_POR_DEFECTO,
 }) {
+  const nivel = buscarNivelReto(nivelReto); // umbrales de coherencia media y alta para los avisos en vivo
   const vivo = conPlanVivo(tipo);
-  const opcionesPlan = tipo === 'color' || tipo === 'programa' ? { minutos, color, ritmo, programa }
+  const opcionesPlan = tipo === 'color' || tipo === 'programa' || tipo === 'libre' ? { minutos, color, ritmo, programa }
     : tipo === 'bloques' ? { colores, ritmo, version: versionPlan }
       : tipo === 'interocepcion' ? { color }
         : tipo === 'recuperacion' ? { reto, guiada, ritmo, ...(color ? { color } : {}) } : { minutos };
   const plan = planSesion(tipo, opcionesPlan, rng);
   // en interocepción y recuperación el plan cambia (abiertos que se cierran, tandas repetidas)
   const duracion = () => plan[plan.length - 1].fin_s;
-  const conRitmoSesion = tipo === 'color' || tipo === 'bloques' || tipo === 'programa';
-  const esAdaptativa = tipo === 'color' && !!adaptativo;
+  const conRitmoSesion = tipo === 'color' || tipo === 'bloques' || tipo === 'programa' || tipo === 'libre';
+  const esAdaptativa = tipo === 'libre' || (tipo === 'color' && !!adaptativo); // el modo libre siempre adapta
   const creada = ahora();
 
   const sesion = {
@@ -62,6 +63,7 @@ export function crearSesion({
     colores: tipo === 'bloques' ? plan.filter((s) => s.medir).map((s) => s.color) : null,
     ritmo: conRitmoSesion || (tipo === 'recuperacion' && guiada) ? ritmo : null,
     adaptativo: esAdaptativa,
+    nivelReto: nivel.id,
     minutosPlan: (vivo ? segundosFijos(plan) : duracion()) / 60,
     minutos: 0,
     parcial: false,
@@ -84,7 +86,8 @@ export function crearSesion({
   if (vivo) sesion.plan = planGuardable(plan);       // plan con tiempos reales; null = abierto
 
   const filtro = crearFiltro();
-  const adapt = esAdaptativa ? fabricaAdaptativo(ritmo) : null;
+  const adapt = esAdaptativa
+    ? fabricaAdaptativo(ritmo, tipo === 'libre' ? { sigueRitmo: true, umbralMedia: nivel.media } : undefined) : null;
   const latidos = [];
   const aceptados = [];
   let porGuardar = [];
@@ -104,7 +107,7 @@ export function crearSesion({
 
   // coherencia alta sostenida en el segmento guiado en curso
   let altaIndice = -1;
-  let altaRacha = null;     // {desde, ultimo}: segundos seguidos con coherencia ≥ 70
+  let altaRacha = null;     // {desde, ultimo}: segundos seguidos con coherencia ≥ umbral alto del nivel
   let coherenciaAlta = null;
 
   // interocepción: tandas ya revisadas (segmento → su registro en sesion.tandas) y repeticiones
@@ -326,14 +329,14 @@ export function crearSesion({
     }
     seguirCoherenciaAlta(s, fresco);
     if (adapt && plan[indiceEn(s)].ritmo !== null) {
-      const r = adapt.evaluar(s, m.coherencia);
+      const r = adapt.evaluar(s, m.coherencia, m.ritmoPico);
       if (r !== (pendiente ?? ritmoGuia)) pendiente = r === ritmoGuia ? null : r;
     }
     quizaGuardar(pared);
   }
 
   /**
-   * Primer momento del segmento guiado en curso con 10 s seguidos de coherencia ≥ 70, con la misma
+   * Primer momento del segmento guiado en curso con 10 s seguidos de coherencia ≥ umbral alto del nivel, con la misma
    * regla que tiempoHastaCoherencia: la coherencia se calcula solo con los latidos aceptados del
    * segmento (t ≥ inicio_s), no con la ventana en vivo, que mira hacia el segmento anterior.
    */
@@ -351,7 +354,7 @@ export function crearSesion({
       const c = coherencia(propios.map((l) => l.t), propios.map((l) => l.rr));
       pct = c ? c.pct : null;
     }
-    if (pct === null || !(pct >= ALTA_PCT)) { altaRacha = null; return; }
+    if (pct === null || !(pct >= nivel.alta)) { altaRacha = null; return; }
     if (altaRacha && s === altaRacha.ultimo + 1) altaRacha.ultimo = s;
     else altaRacha = { desde: s, ultimo: s };
     if (altaRacha.ultimo - altaRacha.desde + 1 >= ALTA_SEGUIDOS) coherenciaAlta = altaRacha.desde - seg.inicio_s;
@@ -477,7 +480,8 @@ export function crearSesion({
       rmssd: m.rmssd,
       coherencia: m.coherencia,
       ritmoPico: m.ritmoPico,
-      nivel: nivelCoherencia(m.coherencia),
+      nivel: nivelCoherencia(m.coherencia, nivel.id),
+      umbrales: { media: nivel.media, alta: nivel.alta },
       errorGuardado: errorGuardado ? String(errorGuardado.message || errorGuardado) : null,
     };
   }
@@ -599,6 +603,7 @@ export function reconstruirPlan(s) {
     return planSesion('bloques', { colores: s.colores, ritmo: s.ritmo, version: s.versionPlan ?? 1 }, sinCambiarOrden);
   }
   if (s.tipo === 'color') return planSesion('color', { minutos: s.minutosPlan, color: s.color, ritmo: s.ritmo });
+  if (s.tipo === 'libre') return planSesion('libre', { minutos: s.minutosPlan, ritmo: s.ritmo });
   if (s.tipo === 'programa') return planSesion('programa', { programa: s.programa, minutos: s.minutosPlan, ritmo: s.ritmo });
   return planSesion(s.tipo, { minutos: s.minutosPlan });
 }

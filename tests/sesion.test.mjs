@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { crearSesion, ultimaLineaBase, filaSegmento, filaLatido, columnasSegmentos, columnasLatidos,
   reconstruirPlan, reconciliarSesion, reconciliarAbandonadas, decidirCalibracion } from '../js/sesion.js';
 import { crearDatosMemoria, datosDeSesion } from '../js/datos-memoria.js';
-import { crearFiltro, rmssd } from '../js/calc.js';
+import { crearFiltro, rmssd, nivelCoherencia } from '../js/calc.js';
 import { faseGuia, planSesion } from '../js/guia.js';
 import { cicloEn } from '../js/medidas.js';
 import { ESPECTRO, GRIS } from '../js/colores.js';
@@ -1336,4 +1336,49 @@ test('filasLatidosSesion: ciclo vacío entre un reinicio de la guía (Observa el
   assert.equal(filas[0].ciclo, 0.5);
   assert.equal(filas[1].ciclo, '');    // entre el cierre (10 ciclos) y el reinicio (0): sin guía
   assert.equal(filas[2].ciclo, 0.5);
+});
+
+// --- respiración libre y niveles de reto --------------------------------------------------
+
+test('libre: un segmento medido, siempre adaptativo, y el adaptativo sigue el ritmo del pico con el umbral del nivel', () => {
+  const llamadas = [];
+  const fabricaAdaptativo = (inicial, opciones) => { llamadas.push([inicial, opciones]); return { evaluar() { return inicial; } }; };
+  const ctx = nueva({ config: { tipo: 'libre', minutos: 10, color: null, ritmo: 5.5, nivelReto: 'medio', fabricaAdaptativo } });
+  assert.equal(ctx.s.plan.length, 1);
+  assert.equal(ctx.s.plan[0].etiqueta, 'Respiración libre');
+  assert.equal(ctx.s.plan[0].fin_s, 600);
+  assert.equal(ctx.s.plan[0].medir, true);
+  assert.equal(ctx.s.sesion.adaptativo, true, 'aunque no se pida, el modo libre adapta');
+  assert.equal(ctx.s.sesion.ritmo, 5.5);
+  assert.equal(ctx.s.sesion.nivelReto, 'medio');
+  assert.deepEqual(llamadas, [[5.5, { sigueRitmo: true, umbralMedia: 50 }]]);
+});
+
+test('libre: se reconstruye el plan de una sesión guardada', () => {
+  const ctx = nueva({ config: { tipo: 'libre', minutos: 20, color: null, ritmo: 6 } });
+  const plan = reconstruirPlan(ctx.s.sesion);
+  assert.equal(plan.length, 1);
+  assert.equal(plan[0].fin_s, 1200);
+  assert.equal(plan[0].ritmo, 6);
+});
+
+test('nivel de reto: umbrales en el estado; sin nivel, el de siempre (40 y 70)', () => {
+  const a = nueva({ config: { nivelReto: 'dificil' } });
+  assert.deepEqual(a.s.estado().umbrales, { media: 60, alta: 88 });
+  assert.equal(a.s.sesion.nivelReto, 'dificil');
+  const b = nueva();
+  assert.deepEqual(b.s.estado().umbrales, { media: 40, alta: 70 });
+  assert.equal(b.s.sesion.nivelReto, 'facil');
+  const c = nueva({ config: { nivelReto: 'inventado' } });
+  assert.equal(c.s.sesion.nivelReto, 'facil');
+});
+
+test('nivel de reto: el nivel en vivo sale de la coherencia con los umbrales del nivel elegido', () => {
+  for (const nivelReto of ['muy-facil', 'dificil']) {
+    const ctx = nueva({ config: { tipo: 'libre', minutos: 10, color: null, nivelReto } });
+    latirSegunGuia(ctx, 100);
+    const e = ctx.s.estado();
+    assert.ok(e.coherencia !== null, 'a los 100 s ya hay coherencia');
+    assert.equal(e.nivel, nivelCoherencia(e.coherencia, nivelReto));
+  }
 });

@@ -3,6 +3,7 @@ import { abrirDatos } from './datos.js';
 import { conectarBanda } from './ble.js';
 import { iniciarDemo } from './demo.js';
 import { ESPECTRO } from './colores.js';
+import { NIVELES_RETO, NIVEL_RETO_POR_DEFECTO, nivelReto } from './calc.js';
 import { crearSesion, columnasSegmentos, filaSegmento, columnasLatidos, filasLatidosSesion, reconciliarAbandonadas,
   recalcularMetricas } from './sesion.js';
 import { columnasHistorial, filaHistorial, aCSV, resumenSesion } from './resumen.js';
@@ -34,7 +35,8 @@ export const ADVERTENCIAS_RETO = {
     + 'La app no vigila tu seguridad. Que se pierda la señal en el agua es normal.',
   ],
 };
-const TIPOS = ['linea-base', 'calibracion', 'color', 'bloques', 'programa', 'interocepcion', 'recuperacion'];
+const MINUTOS_LIBRE = [5, 10, 20, 30];
+const TIPOS = ['linea-base', 'calibracion', 'libre', 'color', 'bloques', 'programa', 'interocepcion', 'recuperacion'];
 const RETOS = ['calculo', 'frio', 'inmersion'];
 
 const RUTAS = ['inicio', 'sesion', 'fin', 'comparar', 'ajustes'];
@@ -63,6 +65,8 @@ const eleccion = {
   minutos: 10,
   color: ESPECTRO[0],
   adaptativo: false,
+  minutosLibre: 10,       // respiración libre
+  nivelReto: NIVEL_RETO_POR_DEFECTO, // dificultad de los umbrales de coherencia
   colores: [],
   fondo: null,            // interocepción: color de fondo (null = oscuro)
   reto: 'calculo',        // recuperación
@@ -202,6 +206,8 @@ let paletaGuia;
 
 function pintarEleccion() {
   document.querySelectorAll('.tipo').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.tipo === eleccion.tipo)));
+  $('op-libre').hidden = eleccion.tipo !== 'libre';
+  $('op-nivel').hidden = eleccion.tipo === 'interocepcion';
   $('op-color').hidden = eleccion.tipo !== 'color';
   $('op-bloques').hidden = eleccion.tipo !== 'bloques';
   $('op-interocepcion').hidden = eleccion.tipo !== 'interocepcion';
@@ -212,6 +218,11 @@ function pintarEleccion() {
   $('op-guiada').checked = eleccion.guiada;
   $('op-guia-color').hidden = !eleccion.guiada;
   document.querySelectorAll('#op-minutos .chip').forEach((b) => b.setAttribute('aria-checked', String(Number(b.dataset.min) === eleccion.minutos)));
+  document.querySelectorAll('#op-minutos-libre .chip').forEach((b) => b.setAttribute('aria-checked', String(Number(b.dataset.min) === eleccion.minutosLibre)));
+  document.querySelectorAll('#op-niveles .chip').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.nivel === eleccion.nivelReto)));
+  const nv = nivelReto(eleccion.nivelReto);
+  $('op-nivel-valor').textContent = `· coherencia media desde ${nv.media} %, alta desde ${nv.alta} %`;
+  $('op-nivel-nota').textContent = 'Cuanto más difícil, más regular debe ser tu ritmo para llegar a coherencia media y alta. Sube de nivel cuando casi todo el tiempo estés en alta.';
   $('op-adaptativo').checked = eleccion.adaptativo;
   const n = eleccion.colores.length;
   $('op-bloques-cuenta').textContent = `· llevas ${n} de 2 a 4`;
@@ -227,6 +238,7 @@ function pintarProgramaYEstimulos() {
   $('op-programa').hidden = eleccion.tipo !== 'programa';
   marcar('#op-programas .chip', 'programa', eleccion.programa);
   marcar('#op-minutos-programa .chip', 'min', eleccion.minutosPrograma);
+  marcar('#op-tonos .chip', 'tonos', eleccion.estimulos.tonosCoh);
   const P = PROGRAMAS[eleccion.programa];
   const total = P.pasos.reduce((a, x) => a + x.min, 0);
   const barra = $('op-programa-colores');
@@ -252,7 +264,7 @@ function pintarProgramaYEstimulos() {
   $('op-sonido').checked = est.sonido;
   $('op-binaural').checked = est.binaural;
   $('op-binaural-detalle').hidden = !est.binaural;
-  $('op-volumen-caja').hidden = !est.binaural && !est.sonido;
+  $('op-volumen-caja').hidden = !est.binaural && !est.sonido && est.tonosCoh === 'no';
   marcar('#op-base .chip', 'base', est.base);
   $('op-hz-caja').hidden = eleccion.tipo === 'programa';
   $('op-hz-programa').hidden = eleccion.tipo !== 'programa';
@@ -401,7 +413,9 @@ function lanzarSesion() {
   try {
     motor = crearSesion({
       tipo: eleccion.tipo,
-      minutos: eleccion.tipo === 'linea-base' ? 5 : eleccion.tipo === 'programa' ? eleccion.minutosPrograma : eleccion.minutos,
+      minutos: eleccion.tipo === 'linea-base' ? 5 : eleccion.tipo === 'programa' ? eleccion.minutosPrograma
+        : eleccion.tipo === 'libre' ? eleccion.minutosLibre : eleccion.minutos,
+      nivelReto: eleccion.nivelReto,
       programa: eleccion.tipo === 'programa' ? eleccion.programa : null,
       estimulos: estimulosDeSesion(eleccion.tipo, eleccion.estimulos, { guiada: eleccion.guiada }),
       color: eleccion.tipo === 'interocepcion' ? eleccion.fondo
@@ -472,6 +486,8 @@ function prepararInicio() {
     if (guardada.fondo?.hex) eleccion.fondo = colorDeHex(guardada.fondo.hex);
     if (guardada.colorGuia?.hex) eleccion.colorGuia = colorDeHex(guardada.colorGuia.hex);
     if ([5, 10, 15].includes(guardada.minutos)) eleccion.minutos = guardada.minutos;
+    if (MINUTOS_LIBRE.includes(guardada.minutosLibre)) eleccion.minutosLibre = guardada.minutosLibre;
+    if (NIVELES_RETO.some((n) => n.id === guardada.nivelReto)) eleccion.nivelReto = guardada.nivelReto;
     if (guardada.color?.hex) eleccion.color = colorDeHex(guardada.color.hex);
     if (Object.hasOwn(PROGRAMAS, guardada.programa)) eleccion.programa = guardada.programa;
     if (MINUTOS_PROGRAMA.includes(guardada.minutosPrograma)) eleccion.minutosPrograma = guardada.minutosPrograma;
@@ -489,6 +505,19 @@ function prepararInicio() {
   $('op-adaptativo').addEventListener('change', (e) => { eleccion.adaptativo = e.target.checked; pintarEleccion(); });
   // programas
   document.querySelectorAll('#op-programas .chip').forEach((b) => b.addEventListener('click', () => { eleccion.programa = b.dataset.programa; pintarEleccion(); }));
+  document.querySelectorAll('#op-minutos-libre .chip').forEach((b) => b.addEventListener('click', () => { eleccion.minutosLibre = Number(b.dataset.min); pintarEleccion(); }));
+  document.querySelectorAll('#op-tonos .chip').forEach((b) => b.addEventListener('click', () => { eleccion.estimulos.tonosCoh = b.dataset.tonos; pintarEleccion(); }));
+  const niveles = $('op-niveles');
+  for (const n of NIVELES_RETO) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip';
+    b.setAttribute('role', 'radio');
+    b.dataset.nivel = n.id;
+    b.textContent = n.nombre;
+    b.addEventListener('click', () => { eleccion.nivelReto = n.id; pintarEleccion(); });
+    niveles.appendChild(b);
+  }
   document.querySelectorAll('#op-minutos-programa .chip').forEach((b) => b.addEventListener('click', () => { eleccion.minutosPrograma = Number(b.dataset.min); pintarEleccion(); }));
   // luz y sonido
   document.querySelectorAll('#op-pantalla .chip').forEach((b) => b.addEventListener('click', () => { eleccion.estimulos.pantalla = b.dataset.pantalla; pintarEleccion(); }));

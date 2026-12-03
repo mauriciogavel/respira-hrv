@@ -108,11 +108,13 @@ export function bandaHz(hz) {
 }
 
 /** Tipos de sesión que admiten luz y sonido (todas las que tienen guía de respiración). */
-export const TIPOS_CON_ESTIMULOS = ['calibracion', 'color', 'bloques', 'programa', 'recuperacion'];
+export const TIPOS_CON_ESTIMULOS = ['calibracion', 'libre', 'color', 'bloques', 'programa', 'recuperacion'];
+/** Tonos de coherencia: no, uno cada 5 s (como Inner Balance) o solo cuando cambia el nivel. */
+export const TONOS_COHERENCIA = ['no', 'cada5', 'cambio'];
 export const PANTALLAS = ['normal', 'circulo', 'completa'];
 
 export const ESTIMULOS_POR_DEFECTO = Object.freeze({
-  pantalla: 'normal', vibracion: false, sonido: false, binaural: false, base: 174, hz: 10, volumen: 50,
+  pantalla: 'normal', vibracion: false, sonido: false, tonosCoh: 'no', binaural: false, base: 174, hz: 10, volumen: 50,
 });
 
 /** Limpia unas opciones guardadas: lo que no sea válido vuelve al valor por defecto. */
@@ -125,6 +127,7 @@ export function normalizarEstimulos(x) {
     pantalla: PANTALLAS.includes(o.pantalla) ? o.pantalla : d.pantalla,
     vibracion: o.vibracion === true,
     sonido: o.sonido === true,
+    tonosCoh: TONOS_COHERENCIA.includes(o.tonosCoh) ? o.tonosCoh : d.tonosCoh,
     binaural: o.binaural === true,
     base: SOLFEGGIO.includes(Number(o.base)) ? Number(o.base) : d.base,
     hz: Number.isFinite(hz) ? Math.max(HZ_MIN, Math.min(HZ_MAX, Math.round(hz * 2) / 2)) : d.hz,
@@ -143,6 +146,7 @@ export function estimulosDeSesion(tipo, opciones, { guiada = false } = {}) {
     pantalla: o.pantalla,
     vibracion: o.vibracion,
     sonido: o.sonido,
+    tonosCoh: o.tonosCoh,
     volumen: o.volumen,
     binaural: o.binaural ? { base: o.base, hz: tipo === 'programa' ? 'programa' : o.hz, volumen: o.volumen } : null,
   };
@@ -156,6 +160,8 @@ export function textoEstimulos(e) {
   if (e.pantalla === 'completa') partes.push('pantalla completa');
   if (e.vibracion) partes.push('vibración');
   if (e.sonido) partes.push('sonido');
+  if (e.tonosCoh === 'cada5') partes.push('tonos de coherencia cada 5 s');
+  if (e.tonosCoh === 'cambio') partes.push('tonos de coherencia al cambiar');
   if (e.binaural) {
     partes.push(`binaural ${e.binaural.base} Hz + ${e.binaural.hz === 'programa' ? 'programa' : `${String(e.binaural.hz).replace('.', ',')} Hz`}`);
   }

@@ -1,5 +1,5 @@
 // Resumen de sesión, filas del historial y CSV.
-import { rmssd } from './calc.js';
+import { rmssd, nivelReto } from './calc.js';
 import { analizarDistracciones, reservaVagal } from './medidas.js';
 import { textoEstimulos } from './programas.js';
 
@@ -17,11 +17,12 @@ export function resumenSesion(sesion, latidos = [], segmentos = [], ctx = {}) {
   const pulsos = lat.filter((l) => num(l.pulso)).map((l) => l.pulso);
   const rr = lat.filter((l) => l.aceptado).map((l) => l.rr);
   const coh = (sesion.coherenciasPorSegundo || []).filter(num);
+  const umbralAlta = nivelReto(sesion.nivelReto).alta; // sesiones sin nivel: 70, como siempre
   const r = {
     pulsoMedio: media(pulsos),
     rmssd: rr.length ? rmssd(rr) : null,
     coherenciaMedia: media(coh),
-    pctAlta: coh.length ? (100 * coh.filter((c) => c >= 70).length) / coh.length : null,
+    pctAlta: coh.length ? (100 * coh.filter((c) => c >= umbralAlta).length) / coh.length : null,
     descartados: lat.filter((l) => !l.aceptado).length,
     parcial: !!sesion.parcial,
   };

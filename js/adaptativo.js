@@ -4,13 +4,19 @@ const MAX = 7;
 const PASO = 0.25;
 const EVAL_S = 60;
 const PRUEBA_S = 120;
+const MIN_AJUSTE = 0.1; // diferencias menores con el pico no mueven el ritmo
 
 const limitar = (r) => Math.min(MAX, Math.max(MIN, r));
 const media = (v) => v.reduce((s, x) => s + x, 0) / v.length;
 
-export function crearAdaptativo(ritmoInicial) {
+/**
+ * Con `sigueRitmo` (modo libre), además de probar ±PASO cuando la coherencia cae, cada minuto con
+ * coherencia media o mejor (≥ `umbralMedia`) el ritmo se acerca un paso al ritmo del pico de la
+ * variabilidad del pulso (`ritmoPico`, en /min): la app sigue el ritmo al que el corazón ya oscila.
+ */
+export function crearAdaptativo(ritmoInicial, { sigueRitmo = false, umbralMedia = 40 } = {}) {
   let ritmo = limitar(ritmoInicial);
-  let muestras = []; // {t, c}
+  let muestras = []; // {t, c, p}
   let ultima = null; // última coherencia no nula desde la última evaluación
   let sigEval = EVAL_S;
   let historial = [];
@@ -35,9 +41,21 @@ export function crearAdaptativo(ritmoInicial) {
     muestras = muestras.filter((m) => m.t > t - EVAL_S);
   }
 
-  function evaluar(t, coherenciaPct) {
+  // Acerca el ritmo al pico si el último minuto fue de coherencia media o mejor. true si lo movió.
+  function seguirPico(t) {
+    const recientes = muestras.filter((m) => m.t > t - EVAL_S);
+    if (recientes.length < EVAL_S / 2 || media(recientes.map((m) => m.c)) < umbralMedia) return false;
+    const picos = recientes.filter((m) => Number.isFinite(m.p)).map((m) => m.p);
+    if (picos.length < recientes.length / 2) return false;
+    const diferencia = limitar(media(picos)) - ritmo;
+    if (Math.abs(diferencia) < MIN_AJUSTE) return false;
+    ritmo = limitar(ritmo + Math.sign(diferencia) * Math.min(PASO, Math.abs(diferencia)));
+    return true;
+  }
+
+  function evaluar(t, coherenciaPct, ritmoPico = null) {
     if (coherenciaPct != null) {
-      muestras.push({ t, c: coherenciaPct });
+      muestras.push({ t, c: coherenciaPct, p: ritmoPico });
       ultima = coherenciaPct;
     }
     if (prueba) {
@@ -53,7 +71,10 @@ export function crearAdaptativo(ritmoInicial) {
       }
     } else if (t >= sigEval) {
       sigEval = (Math.floor(t / EVAL_S) + 1) * EVAL_S;
-      if (ultima != null) {
+      if (sigueRitmo && seguirPico(t)) {
+        historial = [];
+        ultima = null;
+      } else if (ultima != null) {
         historial.push(ultima);
         ultima = null;
         const n = historial.length;
@@ -75,5 +96,6 @@ export function crearAdaptativo(ritmoInicial) {
   return {
     evaluar,
     get ritmo() { return ritmo; },
+    get enPrueba() { return prueba !== null; },
   };
 }

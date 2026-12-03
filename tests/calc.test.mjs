@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { parsearHR, crearFiltro, rmssd, coherencia, nivelCoherencia, amplitudPorCiclo } from '../js/calc.js';
+import { parsearHR, crearFiltro, rmssd, coherencia, nivelCoherencia, amplitudPorCiclo, NIVELES_RETO, nivelReto, NIVEL_RETO_POR_DEFECTO } from '../js/calc.js';
 
 const aqui = dirname(fileURLToPath(import.meta.url));
 const dv = (bytes) => new DataView(new Uint8Array(bytes).buffer);
@@ -132,4 +132,31 @@ test('amplitudPorCiclo: media de máx−mín por ventanas completas', () => {
   assert.ok(Math.abs(amplitudPorCiclo(lat, 10) - 40) < 1e-9);
   assert.equal(amplitudPorCiclo([{ t: 0, rr: 800 }, { t: 3, rr: 800 }], 10), null);
   assert.equal(amplitudPorCiclo([], 10), null);
+});
+
+test('niveles de reto: cuatro, con umbrales que suben y «fácil» igual al comportamiento de siempre', () => {
+  assert.deepEqual(NIVELES_RETO.map((n) => n.id), ['muy-facil', 'facil', 'medio', 'dificil']);
+  assert.deepEqual(NIVELES_RETO.map((n) => n.nombre), ['Muy fácil', 'Fácil', 'Medio', 'Difícil']);
+  for (let i = 1; i < NIVELES_RETO.length; i++) {
+    assert.ok(NIVELES_RETO[i].media > NIVELES_RETO[i - 1].media);
+    assert.ok(NIVELES_RETO[i].alta > NIVELES_RETO[i - 1].alta);
+  }
+  for (const n of NIVELES_RETO) assert.ok(n.media < n.alta && n.alta <= 100);
+  assert.equal(NIVEL_RETO_POR_DEFECTO, 'facil');
+  assert.deepEqual({ ...nivelReto('facil') }, { id: 'facil', nombre: 'Fácil', media: 40, alta: 70 });
+  assert.equal(nivelReto('no-existe').id, 'facil');
+  assert.equal(nivelReto(undefined).id, 'facil');
+});
+
+test('nivelCoherencia con nivel de reto: el mismo porcentaje cambia de nivel al subir la dificultad', () => {
+  assert.equal(nivelCoherencia(75), 'alta');                 // sin nivel: como siempre (40 y 70)
+  assert.equal(nivelCoherencia(75, 'muy-facil'), 'alta');
+  assert.equal(nivelCoherencia(75, 'medio'), 'media');
+  assert.equal(nivelCoherencia(75, 'dificil'), 'media');
+  assert.equal(nivelCoherencia(55, 'dificil'), 'baja');
+  assert.equal(nivelCoherencia(35, 'muy-facil'), 'media');
+  assert.equal(nivelCoherencia(35, 'facil'), 'baja');
+  assert.equal(nivelCoherencia(null, 'dificil'), '');
+  assert.equal(nivelCoherencia(88, 'dificil'), 'alta');      // el umbral cuenta (≥)
+  assert.equal(nivelCoherencia(50, 'medio'), 'media');
 });

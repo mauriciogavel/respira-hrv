@@ -3,7 +3,7 @@ import { ultimaLineaBase } from './sesion.js';
 import { lineaBaseDe } from './medidas.js';
 import { $, fmtNum, fmtEntero, fmtFecha, fmtReloj, esc, rgbDeHex, NOMBRES_TIPO, FRIO_COMO } from './util.js';
 import { htmlMasMedidas, htmlRecuperacion, htmlInterocepcion, textoSugerencia, tituloFin, avisoFin } from './fin-medidas.js';
-import { pitido, prepararAudio, campana, vibrarFase, binaural, pararBinaural } from './sonido.js';
+import { pitido, prepararAudio, campana, vibrarFase, binaural, pararBinaural, tonoCoherencia } from './sonido.js';
 import { PROGRAMAS, hzPrograma, brilloEn, luzPantalla } from './programas.js';
 
 const TRANSICION_COLOR_MS = 1500;   // cambio de color siempre suave (≥ 1 s)
@@ -54,6 +54,8 @@ export function crearPantallaSesion(app) {
   let ultimoRecordatorio = 0;
   let temporizadorDistraje = null;
   let faseVista = null;           // fase de la guía del cuadro anterior, para los avisos
+  let ultimoTonoS = -1;           // bloque de 5 s de la sesión en el que sonó el último tono de coherencia
+  let nivelTono = '';             // nivel de coherencia del último tono (para «solo al cambiar»)
   let brillo = 1;                 // 1, o bajando a 0 en el último paso del programa Sueño
   let luzActiva = '';             // '', 'circulo' o 'completa': lo que se ve ahora
   let luzQuitada = false;         // tocó «Ver datos»: el resto de la sesión, normal
@@ -227,6 +229,21 @@ export function crearPantallaSesion(app) {
     if (est.sonido) campana(inhala, brillo * (est.volumen ?? 50) / 50);
   }
 
+  /**
+   * Tono de coherencia (si se eligió): cada 5 s de sesión suena el del nivel actual, o solo cuando
+   * el nivel cambia. Sin coherencia todavía (los primeros ~75 s) no suena nada.
+   */
+  function avisarCoherencia(est, e) {
+    if (!est || !est.tonosCoh || est.tonosCoh === 'no' || !e.iniciada || e.terminada) return;
+    const bloque = Math.floor(e.t / 5);
+    if (bloque === ultimoTonoS) return;
+    ultimoTonoS = bloque;
+    if (!e.nivel) return;
+    const cambio = e.nivel !== nivelTono;
+    nivelTono = e.nivel;
+    if (est.tonosCoh === 'cada5' || cambio) tonoCoherencia(e.nivel, brillo * (est.volumen ?? 50) / 50);
+  }
+
   /** Ondas binaurales: suenan toda la sesión (en la recuperación, solo en la vuelta a la calma). */
   function actualizarBinaural(m, e) {
     const b = m.sesion.estimulos?.binaural;
@@ -283,6 +300,7 @@ export function crearPantallaSesion(app) {
       const n = m.plan.filter((g) => g.medir && g.inicio_s <= e.t).length;
       return `Calibración · ${Math.max(1, n)} de 5`;
     }
+    if (s.tipo === 'libre') return 'Respiración libre';
     if (s.tipo === 'color') return s.color.nombre + (s.adaptativo ? ' · adaptativo' : '');
     if (s.tipo === 'interocepcion') return 'Interocepción';
     if (s.tipo === 'programa') return `${PROGRAMAS[s.programa]?.nombre ?? 'Programa'} · ${e.segmento.color.nombre}`;
@@ -461,13 +479,14 @@ export function crearPantallaSesion(app) {
       } else {
         const cs = m.sesion.coherenciasPorSegundo;
         poner('m-extra-rotulo', 'Tiempo en alta');
-        poner('m-extra', cs.length ? fmtEntero(100 * cs.filter((c) => c >= 70).length / cs.length) : '—');
+        poner('m-extra', cs.length ? fmtEntero(100 * cs.filter((c) => c >= e.umbrales.alta).length / cs.length) : '—');
         poner('m-extra-unidad', '%');
       }
     }
     // también aquí (cada 250 ms): si el navegador frena los fotogramas, los avisos siguen
     brillo = brilloEn(seg, e.t);
     avisarFase(m.sesion.estimulos, e.iniciada ? g : null);
+    avisarCoherencia(m.sesion.estimulos, e);
     actualizarLuz(m, e);
     actualizarBinaural(m, e);
     actualizarBanda(e);
@@ -565,6 +584,8 @@ export function crearPantallaSesion(app) {
     ultimoCuadro = 0;
     ultimaCurva = 0;
     faseVista = null;
+    ultimoTonoS = -1;
+    nivelTono = '';
     brillo = 1;
     luzActiva = '';
     luzQuitada = false;
@@ -626,6 +647,7 @@ export function crearPantallaSesion(app) {
     const esReto = s.tipo === 'recuperacion' || s.tipo === 'interocepcion';
     let detalle = NOMBRES_TIPO[s.tipo] || s.tipo;
     if (s.tipo === 'color') detalle = `${s.color.nombre}${s.adaptativo ? ' · ritmo adaptativo' : ''}`;
+    if (s.tipo === 'libre') detalle = 'Respiración libre · ritmo adaptativo';
     if (s.tipo === 'programa') detalle = `Programa ${PROGRAMAS[s.programa]?.nombre ?? ''}`;
     let html = `<h2 class="fin-titulo">${titulo}</h2>
       <p class="fin-sub">${esc(detalle)} · ${fmtNum(s.minutos, 1)} min</p>

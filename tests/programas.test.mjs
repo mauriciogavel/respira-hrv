@@ -78,7 +78,10 @@ test('bandaHz', () => {
 test('normalizarEstimulos: valores fuera de rango vuelven a lo válido', () => {
   assert.deepEqual(normalizarEstimulos(null), { ...ESTIMULOS_POR_DEFECTO });
   const o = normalizarEstimulos({ pantalla: 'raro', vibracion: 'sí', sonido: true, binaural: true, base: 440, hz: 50, volumen: -3 });
-  assert.deepEqual(o, { pantalla: 'normal', vibracion: false, sonido: true, binaural: true, base: 174, hz: 30, volumen: 0 });
+  assert.deepEqual(o, { pantalla: 'normal', vibracion: false, sonido: true, tonosCoh: 'no', binaural: true, base: 174, hz: 30, volumen: 0 });
+  assert.equal(normalizarEstimulos({ tonosCoh: 'cada5' }).tonosCoh, 'cada5');
+  assert.equal(normalizarEstimulos({ tonosCoh: 'cambio' }).tonosCoh, 'cambio');
+  assert.equal(normalizarEstimulos({ tonosCoh: 'siempre' }).tonosCoh, 'no');
   assert.equal(normalizarEstimulos({ hz: 7.3 }).hz, 7.5);
   assert.equal(normalizarEstimulos({ base: '528' }).base, 528);
   assert.ok(SOLFEGGIO.includes(ESTIMULOS_POR_DEFECTO.base));
@@ -91,7 +94,11 @@ test('estimulosDeSesion: solo en sesiones con guía; en programas la frecuencia 
   assert.equal(estimulosDeSesion('recuperacion', op), null);
   assert.ok(estimulosDeSesion('recuperacion', op, { guiada: true }));
   assert.deepEqual(estimulosDeSesion('color', op),
-    { pantalla: 'completa', vibracion: true, sonido: false, volumen: 40, binaural: { base: 396, hz: 6, volumen: 40 } });
+    { pantalla: 'completa', vibracion: true, sonido: false, tonosCoh: 'no', volumen: 40, binaural: { base: 396, hz: 6, volumen: 40 } });
+  assert.ok(estimulosDeSesion('libre', op), 'el modo libre admite luz y sonido');
+  assert.equal(textoEstimulos(estimulosDeSesion('libre', { ...op, tonosCoh: 'cada5', binaural: false })),
+    'pantalla completa; vibración; tonos de coherencia cada 5 s');
+  assert.equal(textoEstimulos(estimulosDeSesion('libre', { tonosCoh: 'cambio' })), 'tonos de coherencia al cambiar');
   assert.equal(estimulosDeSesion('programa', op).binaural.hz, 'programa');
   assert.equal(estimulosDeSesion('color', { ...op, binaural: false }).binaural, null);
   assert.equal(textoEstimulos(estimulosDeSesion('color', op)), 'pantalla completa; vibración; binaural 396 Hz + 6 Hz');

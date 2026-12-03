@@ -135,10 +135,30 @@ export function coherencia(tiempos_s, rr_ms) {
   return { pct: 100 * pico / total, ritmoPico: fPico * 60 };
 }
 
-export function nivelCoherencia(pct) {
+/**
+ * Niveles de dificultad (como los «challenge levels» de HeartMath): cada nivel sube los dos umbrales
+ * que separan coherencia baja, media y alta. «Fácil» es el comportamiento de siempre (40 y 70).
+ * Los valores son nuestros, sobre el porcentaje de coherencia de esta app; no son los de HeartMath,
+ * que usa otra escala (0 a 16).
+ */
+export const NIVELES_RETO = Object.freeze([
+  Object.freeze({ id: 'muy-facil', nombre: 'Muy fácil', media: 30, alta: 55 }),
+  Object.freeze({ id: 'facil', nombre: 'Fácil', media: 40, alta: 70 }),
+  Object.freeze({ id: 'medio', nombre: 'Medio', media: 50, alta: 80 }),
+  Object.freeze({ id: 'dificil', nombre: 'Difícil', media: 60, alta: 88 }),
+]);
+export const NIVEL_RETO_POR_DEFECTO = 'facil';
+
+/** El nivel con ese id; si no existe, el de por defecto. */
+export function nivelReto(id) {
+  return NIVELES_RETO.find((n) => n.id === id) ?? NIVELES_RETO.find((n) => n.id === NIVEL_RETO_POR_DEFECTO);
+}
+
+export function nivelCoherencia(pct, reto = NIVEL_RETO_POR_DEFECTO) {
   if (pct === null || pct === undefined) return '';
-  if (pct >= 70) return 'alta';
-  if (pct >= 40) return 'media';
+  const { media, alta } = nivelReto(reto);
+  if (pct >= alta) return 'alta';
+  if (pct >= media) return 'media';
   return 'baja';
 }
 
