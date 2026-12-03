@@ -15,7 +15,7 @@ import { chequeosPorDia, diaDe, DURACION_CHEQUEO_S } from './chequeo.js';
 import { prepararAudio } from './sonido.js';
 import { $, fmtNum, fmtFecha, esc, FRIO_COMO } from './util.js';
 import {
-  PROGRAMAS, MINUTOS_PROGRAMA, SOLFEGGIO, TIPOS_CON_ESTIMULOS, ESTIMULOS_POR_DEFECTO, normalizarEstimulos,
+  PROGRAMAS, MINUTOS_PROGRAMA, SOLFEGGIO, ESTIMULOS_POR_DEFECTO, normalizarEstimulos,
   estimulosDeSesion, bandaHz,
 } from './programas.js';
 
@@ -84,7 +84,6 @@ const NOTA_PROGRAMA = {
   sueno: 'La frecuencia binaural baja de 10 a 3 Hz. Al final, la luz y el sonido se apagan solos. No lo uses manejando.',
 };
 const HZ_PROGRAMA = 'En los programas, la frecuencia la marca el programa (Calma: de 12 a 7 Hz; Sueño: de 10 a 3 Hz).';
-const conEstimulos = () => TIPOS_CON_ESTIMULOS.includes(eleccion.tipo) && (eleccion.tipo !== 'recuperacion' || eleccion.guiada);
 const SENTIDO_BANDA = { delta: 'sueño profundo', theta: 'relajación profunda', alfa: 'relajación tranquila', SMR: 'calma atenta', beta: 'alerta' };
 const fmtHz = (hz) => `${fmtNum(hz, 1)} Hz · ${bandaHz(hz)}, ${SENTIDO_BANDA[bandaHz(hz)]}`;
 
@@ -207,9 +206,9 @@ let paletaFondo;
 let paletaGuia;
 
 function pintarEleccion() {
-  document.querySelectorAll('.tipo').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.tipo === eleccion.tipo)));
+  document.querySelectorAll('.tipo').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.tipo === eleccion.tipo
+    && (!b.dataset.programa || b.dataset.programa === eleccion.programa))));
   $('op-libre').hidden = eleccion.tipo !== 'libre';
-  $('op-nivel').hidden = eleccion.tipo === 'interocepcion';
   $('op-color').hidden = eleccion.tipo !== 'color';
   $('op-bloques').hidden = eleccion.tipo !== 'bloques';
   $('op-interocepcion').hidden = eleccion.tipo !== 'interocepcion';
@@ -256,7 +255,6 @@ function pintarProgramaYEstimulos() {
     + NOTA_PROGRAMA[eleccion.programa];
   // luz y sonido
   const est = eleccion.estimulos;
-  $('op-estimulos').hidden = !conEstimulos();
   marcar('#op-pantalla .chip', 'pantalla', est.pantalla);
   $('op-pantalla-nota').textContent = est.pantalla === 'normal' ? ''
     : `${est.pantalla === 'completa' ? 'Toda la pantalla se enciende al inhalar y se oscurece al exhalar; en un cuarto oscuro ilumina el cuarto. ' : ''}`
@@ -540,7 +538,11 @@ function prepararInicio() {
     eleccion.estimulos = normalizarEstimulos(guardada.estimulos);
     if (Array.isArray(guardada.colores)) eleccion.colores = guardada.colores.filter((c) => c?.hex).slice(0, 4).map((c) => colorDeHex(c.hex));
   }
-  document.querySelectorAll('.tipo').forEach((b) => b.addEventListener('click', () => { eleccion.tipo = b.dataset.tipo; pintarEleccion(); }));
+  document.querySelectorAll('.tipo').forEach((b) => b.addEventListener('click', () => {
+    eleccion.tipo = b.dataset.tipo;
+    if (b.dataset.programa) eleccion.programa = b.dataset.programa;
+    pintarEleccion();
+  }));
   document.querySelectorAll('#op-minutos .chip').forEach((b) => {
     b.setAttribute('role', 'radio');
     b.addEventListener('click', () => { eleccion.minutos = Number(b.dataset.min); pintarEleccion(); });
@@ -710,6 +712,7 @@ async function pintarPersonas() {
 }
 
 function pintarAjustes() {
+  pintarEleccion();
   pintarPersonas();
   $('aj-persona').value = app.persona;
   mensaje('aj-persona-msg', '');

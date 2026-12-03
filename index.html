@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0e1a1f">
+  <meta name="theme-color" content="#0e1519">
   <meta name="color-scheme" content="dark">
   <meta name="description" content="Respiración guiada y coherencia del corazón, para relajarte.">
   <title>Respira</title>
@@ -23,6 +23,18 @@
     <section id="p-inicio" class="pantalla" hidden>
       <p class="saludo">Hola, <strong id="ini-persona">Mauro</strong></p>
 
+      <div class="tarjeta">
+        <div class="fila-tarjeta">
+          <div>
+            <div id="ini-banda" class="estado-banda">Sin conectar</div>
+            <div id="ini-pulso" class="nota"></div>
+          </div>
+          <button id="btn-conectar" class="boton secundario" type="button">Conectar</button>
+        </div>
+        <p id="ini-banda-ayuda" class="nota aviso-suave" hidden></p>
+      </div>
+
+
       <div class="tarjeta" id="ini-chequeo">
         <div class="fila-tarjeta">
           <div>
@@ -35,56 +47,29 @@
         <a id="ini-ver-tendencia" class="enlace" href="#tendencia" hidden>Ver tendencia</a>
       </div>
 
-      <div class="tarjeta">
-        <div class="fila-tarjeta">
-          <div>
-            <div class="rotulo">Mi ritmo</div>
-            <div id="ini-ritmo" class="valor-medio">6 /min</div>
-            <div id="ini-ritmo-nota" class="nota"></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="tarjeta">
-        <div class="rotulo">Banda</div>
-        <div class="fila-tarjeta">
-          <div>
-            <div id="ini-banda" class="estado-banda">Sin conectar</div>
-            <div id="ini-pulso" class="nota"></div>
-          </div>
-          <button id="btn-conectar" class="boton secundario" type="button">Conectar</button>
-        </div>
-        <p id="ini-banda-ayuda" class="nota aviso-suave" hidden></p>
-      </div>
-
-      <h2 class="titulo-seccion">Elige tu sesión</h2>
-      <div class="tipos" role="radiogroup" aria-label="Tipo de sesión">
-        <button type="button" class="tipo" role="radio" data-tipo="linea-base">
-          <span class="tipo-nombre">Línea base</span><span class="tipo-nota">5 min · respira normal</span>
-        </button>
-        <button type="button" class="tipo" role="radio" data-tipo="calibracion">
-          <span class="tipo-nombre">Calibración</span><span class="tipo-nota">12 min · busca tu ritmo</span>
-        </button>
-        <button type="button" class="tipo" role="radio" data-tipo="libre">
+      <h2 class="titulo-seccion rotulo-seccion">Respirar</h2>
+      <div class="tipos principales" role="radiogroup" aria-label="Sesión para respirar">
+        <button type="button" class="tipo destacado" role="radio" data-tipo="libre">
           <span class="tipo-nombre">Respiración libre</span><span class="tipo-nota">el ritmo se adapta a tu coherencia</span>
+          <span class="insignia">Recomendada</span>
         </button>
-        <button type="button" class="tipo" role="radio" data-tipo="color">
-          <span class="tipo-nombre">Un color</span><span class="tipo-nota">5, 10 o 15 min</span>
+        <button type="button" class="tipo" role="radio" data-tipo="programa" data-programa="calma">
+          <span class="tipo-nombre">Calma</span><span class="tipo-nota">20 min</span>
         </button>
-        <button type="button" class="tipo" role="radio" data-tipo="bloques">
-          <span class="tipo-nombre">Bloques de color</span><span class="tipo-nota">de 2 a 4 colores</span>
-        </button>
-        <button type="button" class="tipo" role="radio" data-tipo="programa">
-          <span class="tipo-nombre">Programas</span><span class="tipo-nota">Calma o Sueño · colores en secuencia</span>
-        </button>
-        <button type="button" class="tipo" role="radio" data-tipo="interocepcion">
-          <span class="tipo-nombre">Interocepción</span><span class="tipo-nota">3 tandas · cuenta tus latidos</span>
-        </button>
-        <button type="button" class="tipo" role="radio" data-tipo="recuperacion">
-          <span class="tipo-nombre">Recuperación</span><span class="tipo-nota">calma, reto y vuelta</span>
+        <button type="button" class="tipo" role="radio" data-tipo="programa" data-programa="sueno">
+          <span class="tipo-nombre">Sueño</span><span class="tipo-nota">20 min</span>
         </button>
       </div>
 
+      <h2 class="titulo-seccion rotulo-seccion">Pruebas y experimentos</h2>
+      <div class="chips" role="radiogroup" aria-label="Pruebas y experimentos">
+        <button type="button" class="chip tipo" role="radio" data-tipo="linea-base">Línea base</button>
+        <button type="button" class="chip tipo" role="radio" data-tipo="calibracion">Calibración</button>
+        <button type="button" class="chip tipo" role="radio" data-tipo="color">Un color</button>
+        <button type="button" class="chip tipo" role="radio" data-tipo="bloques">Bloques</button>
+        <button type="button" class="chip tipo" role="radio" data-tipo="interocepcion">Interocepción</button>
+        <button type="button" class="chip tipo" role="radio" data-tipo="recuperacion">Recuperación</button>
+      </div>
       <div id="op-libre" class="opciones" hidden>
         <div class="rotulo">Duración</div>
         <div class="chips" id="op-minutos-libre" role="radiogroup" aria-label="Duración">
@@ -93,7 +78,7 @@
           <button type="button" class="chip" role="radio" data-min="20">20 min</button>
           <button type="button" class="chip" role="radio" data-min="30">30 min</button>
         </div>
-        <p class="nota">Empieza al ritmo de tu última calibración. Cada minuto con coherencia media o mejor, el círculo se acerca un poco al ritmo al que late tu variabilidad; si la coherencia cae, prueba un ritmo un poco más lento o más rápido. Activa «Tonos de coherencia» en Luz y sonido para saber cómo vas sin mirar.</p>
+        <p class="nota">Empieza al ritmo de tu última calibración. Cada minuto con coherencia media o mejor, el círculo se acerca un poco al ritmo al que late tu variabilidad; si la coherencia cae, prueba un ritmo un poco más lento o más rápido. Activa «Tonos de coherencia» en Ajustes → Sonido, luz y avisos para saber cómo vas sin mirar.</p>
       </div>
 
       <div id="op-color" class="opciones" hidden>
@@ -130,56 +115,6 @@
           <button type="button" class="chip" role="radio" data-min="10">10 min</button>
           <button type="button" class="chip" role="radio" data-min="20">20 min</button>
           <button type="button" class="chip" role="radio" data-min="30">30 min</button>
-        </div>
-      </div>
-
-      <div id="op-nivel" class="opciones" hidden>
-        <div class="rotulo">Dificultad <span id="op-nivel-valor" class="nivel"></span></div>
-        <div class="chips" id="op-niveles" role="radiogroup" aria-label="Dificultad"></div>
-        <p id="op-nivel-nota" class="nota"></p>
-      </div>
-
-      <div id="op-estimulos" class="opciones" hidden>
-        <div class="rotulo">Pantalla</div>
-        <div class="chips" id="op-pantalla" role="radiogroup" aria-label="Pantalla">
-          <button type="button" class="chip" role="radio" data-pantalla="normal">Con datos</button>
-          <button type="button" class="chip" role="radio" data-pantalla="circulo">Solo círculo</button>
-          <button type="button" class="chip" role="radio" data-pantalla="completa">Pantalla completa</button>
-        </div>
-        <p id="op-pantalla-nota" class="nota"></p>
-        <label class="interruptor">
-          <input type="checkbox" id="op-vibracion">
-          <span class="interruptor-texto">Vibración<small>Un toque al inhalar y dos al exhalar.</small></span>
-        </label>
-        <label class="interruptor">
-          <input type="checkbox" id="op-sonido">
-          <span class="interruptor-texto">Sonido<small>Una nota aguda al inhalar y una grave al exhalar.</small></span>
-        </label>
-        <div class="rotulo">Tonos de coherencia</div>
-        <div class="chips" id="op-tonos" role="radiogroup" aria-label="Tonos de coherencia">
-          <button type="button" class="chip" role="radio" data-tonos="no">No</button>
-          <button type="button" class="chip" role="radio" data-tonos="cada5">Cada 5 s</button>
-          <button type="button" class="chip" role="radio" data-tonos="cambio">Solo al cambiar</button>
-        </div>
-        <p class="nota">Una nota grave si la coherencia es baja, dos ascendentes si es media y tres si es alta. Sirve con los ojos cerrados.</p>
-        <label class="interruptor">
-          <input type="checkbox" id="op-binaural">
-          <span class="interruptor-texto">Ondas binaurales<small>Necesitan audífonos: cada oído oye un tono un poco distinto.</small></span>
-        </label>
-        <div id="op-binaural-detalle" hidden>
-          <div class="rotulo">Tono base</div>
-          <p class="nota">Frecuencias Solfeggio: el tono que oyes de fondo.</p>
-          <div class="chips" id="op-base" role="radiogroup" aria-label="Tono base"></div>
-          <div id="op-hz-caja">
-            <label class="rotulo" for="op-hz">Diferencia entre los oídos <span id="op-hz-valor" class="nivel"></span></label>
-            <input id="op-hz" class="deslizador" type="range" min="1" max="30" step="0.5">
-          </div>
-          <p id="op-hz-programa" class="nota" hidden></p>
-        </div>
-        <div id="op-volumen-caja" hidden>
-          <label class="rotulo" for="op-volumen">Volumen <span id="op-volumen-valor" class="nivel"></span></label>
-          <input id="op-volumen" class="deslizador" type="range" min="0" max="100" step="5">
-          <p class="nota">Empieza con el volumen bajo.</p>
         </div>
       </div>
 
@@ -316,6 +251,70 @@
     <section id="p-ajustes" class="pantalla" hidden>
       <h2 class="titulo-seccion">Ajustes</h2>
 
+      <h3 class="rotulo-seccion">Experiencia</h3>
+      <div id="op-nivel" class="tarjeta opciones">
+        <div class="rotulo">Dificultad <span id="op-nivel-valor" class="nivel"></span></div>
+        <div class="chips" id="op-niveles" role="radiogroup" aria-label="Dificultad"></div>
+        <p id="op-nivel-nota" class="nota"></p>
+      </div>
+
+      <div id="op-estimulos" class="tarjeta opciones">
+        <div class="rotulo">Sonido, luz y avisos</div>
+        <div class="rotulo">Pantalla</div>
+        <div class="chips" id="op-pantalla" role="radiogroup" aria-label="Pantalla">
+          <button type="button" class="chip" role="radio" data-pantalla="normal">Con datos</button>
+          <button type="button" class="chip" role="radio" data-pantalla="circulo">Solo círculo</button>
+          <button type="button" class="chip" role="radio" data-pantalla="completa">Pantalla completa</button>
+        </div>
+        <p id="op-pantalla-nota" class="nota"></p>
+        <label class="interruptor">
+          <input type="checkbox" id="op-vibracion">
+          <span class="interruptor-texto">Vibración<small>Un toque al inhalar y dos al exhalar.</small></span>
+        </label>
+        <label class="interruptor">
+          <input type="checkbox" id="op-sonido">
+          <span class="interruptor-texto">Sonido<small>Una nota aguda al inhalar y una grave al exhalar.</small></span>
+        </label>
+        <div class="rotulo">Tonos de coherencia</div>
+        <div class="chips" id="op-tonos" role="radiogroup" aria-label="Tonos de coherencia">
+          <button type="button" class="chip" role="radio" data-tonos="no">No</button>
+          <button type="button" class="chip" role="radio" data-tonos="cada5">Cada 5 s</button>
+          <button type="button" class="chip" role="radio" data-tonos="cambio">Solo al cambiar</button>
+        </div>
+        <p class="nota">Una nota grave si la coherencia es baja, dos ascendentes si es media y tres si es alta. Sirve con los ojos cerrados.</p>
+        <label class="interruptor">
+          <input type="checkbox" id="op-binaural">
+          <span class="interruptor-texto">Ondas binaurales<small>Necesitan audífonos: cada oído oye un tono un poco distinto.</small></span>
+        </label>
+        <div id="op-binaural-detalle" hidden>
+          <div class="rotulo">Tono base</div>
+          <p class="nota">Frecuencias Solfeggio: el tono que oyes de fondo.</p>
+          <div class="chips" id="op-base" role="radiogroup" aria-label="Tono base"></div>
+          <div id="op-hz-caja">
+            <label class="rotulo" for="op-hz">Diferencia entre los oídos <span id="op-hz-valor" class="nivel"></span></label>
+            <input id="op-hz" class="deslizador" type="range" min="1" max="30" step="0.5">
+          </div>
+          <p id="op-hz-programa" class="nota" hidden></p>
+        </div>
+        <div id="op-volumen-caja" hidden>
+          <label class="rotulo" for="op-volumen">Volumen <span id="op-volumen-valor" class="nivel"></span></label>
+          <input id="op-volumen" class="deslizador" type="range" min="0" max="100" step="5">
+          <p class="nota">Empieza con el volumen bajo.</p>
+        </div>
+      </div>
+
+      <div class="tarjeta">
+        <div class="fila-tarjeta">
+          <div>
+            <div class="rotulo">Mi ritmo</div>
+            <div id="ini-ritmo" class="valor-medio">6 /min</div>
+            <div id="ini-ritmo-nota" class="nota"></div>
+          </div>
+        </div>
+      </div>
+
+      <h3 class="rotulo-seccion">Cuenta y datos</h3>
+
       <div class="tarjeta">
         <label class="rotulo" for="aj-persona">Nombre</label>
         <div class="fila-tarjeta">
@@ -365,10 +364,10 @@
   </main>
 
   <nav id="navegacion" class="navegacion" aria-label="Secciones">
-    <a href="#inicio" data-ruta="inicio">Inicio</a>
-    <a href="#tendencia" data-ruta="tendencia">Tendencia</a>
-    <a href="#comparar" data-ruta="comparar">Comparar</a>
-    <a href="#ajustes" data-ruta="ajustes">Ajustes</a>
+    <a href="#inicio" data-ruta="inicio"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Inicio</span></a>
+    <a href="#tendencia" data-ruta="tendencia"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20v-6M10 20V6M16 20v-9M21 20H3"/></svg><span>Tendencia</span></a>
+    <a href="#comparar" data-ruta="comparar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="12" r="5"/><circle cx="15" cy="12" r="5"/></svg><span>Comparar</span></a>
+    <a href="#ajustes" data-ruta="ajustes"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><span>Ajustes</span></a>
   </nav>
 
   <div id="aviso-inicial" class="velo" hidden>

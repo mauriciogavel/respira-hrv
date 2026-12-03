@@ -1,13 +1,16 @@
 :root {
-  --fondo: #0e1a1f;
-  --superficie: #15252c;
-  --borde: #24383f;
-  --texto: #e8f0f2;
-  --tenue: #9db1b8;
-  --acento: #00d9c0;
-  --acento-texto: #04201c;
+  --fondo: #0e1519;
+  --superficie: #162026;
+  --borde: #2a3841;
+  --texto: #e9f1f2;
+  --tenue: #9fb1b6;
+  --acento: #3dd6b5;
+  --acento-texto: #06201b;
   --peligro: #ff9b8f;
-  --radio: 14px;
+  --coh-baja: #ff7a6b;
+  --coh-media: #6ab0ff;
+  --coh-alta: #4be3a5;
+  --radio: 20px;
   color-scheme: dark;
 }
 
@@ -206,7 +209,7 @@ body.en-sesion { transition: background-color .6s ease, color .6s ease; }
 /* Navegación */
 .navegacion {
   position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: center;
-  background: rgba(14, 26, 31, .96); border-top: 1px solid var(--borde);
+  background: rgba(14, 21, 25, .96); border-top: 1px solid var(--borde);
   padding-bottom: env(safe-area-inset-bottom); z-index: 5;
 }
 .navegacion a {
@@ -303,3 +306,21 @@ body.luz-toque .luz-controles .boton { flex: 1; max-width: 220px; }
 }
 .tooltip div { white-space: nowrap; }
 .tooltip .punto { width: 10px; height: 10px; }
+
+/* Diseño «Pulso»: inicio con una acción clara, resto en Ajustes */
+.rotulo-seccion { font-size: .8rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--tenue); margin: 10px 0 0; }
+.tipos.principales { grid-template-columns: 1fr 1fr; }
+.tipo.destacado { grid-column: 1 / -1; min-height: 88px; border-color: var(--acento); position: relative; }
+.tipo.destacado .tipo-nombre { font-size: 1.15rem; }
+.insignia { position: absolute; top: 10px; right: 10px; font-size: .72rem; font-weight: 700; padding: 3px 8px; border-radius: 10px; background: var(--acento); color: var(--acento-texto); }
+.chip.tipo { min-height: 44px; padding: 8px 14px; display: inline-flex; align-items: center; flex-direction: row; font-size: .95rem; }
+.chip.tipo[aria-checked="true"] { box-shadow: none; }
+.navegacion a { flex-direction: column; gap: 2px; font-size: .78rem; font-weight: 500; }
+.navegacion a[aria-current="page"] { font-weight: 700; box-shadow: inset 0 2px 0 var(--acento); }
+.nivel[data-nivel="baja"] { color: var(--coh-baja); }
+.nivel[data-nivel="media"] { color: var(--coh-media); }
+.nivel[data-nivel="alta"] { color: var(--coh-alta); }
+.barra-coh > div[data-nivel="baja"] { background: var(--coh-baja); }
+.barra-coh > div[data-nivel="media"] { background: var(--coh-media); }
+.barra-coh > div[data-nivel="alta"] { background: var(--coh-alta); }
+#p-ajustes h3.rotulo-seccion { margin: 8px 0 0; }
