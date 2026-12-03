@@ -4,6 +4,7 @@ import {
   serieCoherencia, tiempoHastaCoherencia, medidasForma, desfasePulsoRespiracion, respuestaColor, reservaVagal,
 } from './medidas.js';
 import { planPrograma } from './programas.js';
+import { DURACION_CHEQUEO_S } from './chequeo.js';
 
 const BLANCO = ESPECTRO[0];
 const OSCURO = { nombre: 'Oscuro', hex: '#000000' };
@@ -81,6 +82,9 @@ export function piezaAviso(color) {
 export function planSesion(tipo, opts = {}, rng = Math.random) {
   if (tipo === 'linea-base') {
     return [seg(0, opts.minutos * 60, null, BLANCO, 'Respira normal', true)];
+  }
+  if (tipo === 'chequeo') {
+    return [seg(0, DURACION_CHEQUEO_S, null, BLANCO, 'Respira normal', true)];
   }
   if (tipo === 'calibracion') {
     const out = [];

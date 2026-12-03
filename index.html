@@ -23,6 +23,18 @@
     <section id="p-inicio" class="pantalla" hidden>
       <p class="saludo">Hola, <strong id="ini-persona">Mauro</strong></p>
 
+      <div class="tarjeta" id="ini-chequeo">
+        <div class="fila-tarjeta">
+          <div>
+            <div class="rotulo">Chequeo de hoy</div>
+            <div id="ini-chequeo-nota" class="nota">2 minutos, sentado y quieto.</div>
+          </div>
+          <button id="btn-chequeo" class="boton secundario" type="button">Hacer chequeo</button>
+        </div>
+        <div id="ini-puntajes" class="puntajes" hidden></div>
+        <a id="ini-ver-tendencia" class="enlace" href="#tendencia" hidden>Ver tendencia</a>
+      </div>
+
       <div class="tarjeta">
         <div class="fila-tarjeta">
           <div>
@@ -287,6 +299,19 @@
       <p class="nota" id="cmp-nota-brillo">Unos colores se ven más brillantes que otros; eso también puede influir.</p>
     </section>
 
+    <!-- Tendencia -->
+    <section id="p-tendencia" class="pantalla" hidden>
+      <h2 class="titulo-seccion">Tendencia</h2>
+      <p class="nota">Tus puntajes de cada mañana. 50 es un día normal para ti.</p>
+      <div class="chips" id="ten-dias" role="radiogroup" aria-label="Cuántos días">
+        <button type="button" class="chip" role="radio" data-dias="7">7 días</button>
+        <button type="button" class="chip" role="radio" data-dias="30">30 días</button>
+        <button type="button" class="chip" role="radio" data-dias="90">90 días</button>
+      </div>
+      <div class="chips" id="ten-series" role="radiogroup" aria-label="Qué puntaje"></div>
+      <div id="ten-contenido"></div>
+    </section>
+
     <!-- Ajustes -->
     <section id="p-ajustes" class="pantalla" hidden>
       <h2 class="titulo-seccion">Ajustes</h2>
@@ -341,6 +366,7 @@
 
   <nav id="navegacion" class="navegacion" aria-label="Secciones">
     <a href="#inicio" data-ruta="inicio">Inicio</a>
+    <a href="#tendencia" data-ruta="tendencia">Tendencia</a>
     <a href="#comparar" data-ruta="comparar">Comparar</a>
     <a href="#ajustes" data-ruta="ajustes">Ajustes</a>
   </nav>

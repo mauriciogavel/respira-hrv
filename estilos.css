@@ -270,3 +270,36 @@ body.luz-toque .luz-controles .boton { flex: 1; max-width: 220px; }
   padding: 0 16px calc(32px + env(safe-area-inset-bottom));
 }
 .velo-oscuro p { color: #333; margin: 0; font-size: .95rem; }
+
+/* Chequeo diario y tendencia. Colores de serie validados (CVD y contraste) sobre la superficie oscura. */
+:root { --serie-estres: #e76624; --serie-energia: #338ced; --serie-recuperacion: #00a888; }
+.serie-estres { --serie: var(--serie-estres); }
+.serie-energia { --serie: var(--serie-energia); }
+.serie-recuperacion { --serie: var(--serie-recuperacion); }
+.punto.serie-estres, .punto.serie-energia, .punto.serie-recuperacion { background: var(--serie); }
+.puntajes { margin-top: 12px; }
+.puntajes-rejilla { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.puntaje { display: flex; flex-direction: column; min-width: 0; }
+.puntaje .rotulo { font-size: .75rem; text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.puntaje .rotulo .punto { margin-right: 4px; width: 10px; height: 10px; }
+.puntaje .valor-grande { font-size: 1.9rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.puntaje .unidad { font-size: .85rem; color: var(--tenue); }
+.puntaje .nota { font-size: .8rem; }
+.enlace { display: inline-block; margin-top: 10px; color: var(--acento); font-weight: 600; text-decoration: none; min-height: 32px; }
+.chip .punto { width: 10px; height: 10px; }
+.grafico-caja { position: relative; }
+.grafico { width: 100%; height: auto; display: block; touch-action: pan-y; }
+.grafico .eje { stroke: var(--borde); stroke-width: 1; }
+.grafico .eje-medio { stroke: var(--tenue); stroke-width: 1; stroke-dasharray: 3 4; opacity: .6; }
+.grafico .eje-texto { fill: var(--tenue); font-size: 10px; font-variant-numeric: tabular-nums; }
+.grafico .linea { fill: none; stroke: var(--serie); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.grafico .marca { fill: var(--serie); stroke: var(--superficie); stroke-width: 2; }
+.grafico .etiqueta-serie { fill: var(--texto); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.grafico .punto-texto { fill: var(--serie); }
+.grafico .cursor { stroke: var(--tenue); stroke-width: 1; }
+.tooltip {
+  position: absolute; top: 34px; z-index: 2; pointer-events: none; min-width: 130px;
+  background: var(--fondo); border: 1px solid var(--borde); border-radius: 10px; padding: 8px 10px; font-size: .85rem;
+}
+.tooltip div { white-space: nowrap; }
+.tooltip .punto { width: 10px; height: 10px; }

@@ -10,6 +10,8 @@ import { columnasHistorial, filaHistorial, aCSV, resumenSesion } from './resumen
 import { crearDatosMemoria, datosDeSesion } from './datos-memoria.js';
 import { crearPantallaSesion } from './pantalla-sesion.js';
 import { crearPantallaComparar } from './pantalla-comparar.js';
+import { crearPantallaTendencia, htmlPuntajes } from './pantalla-tendencia.js';
+import { chequeosPorDia, diaDe, DURACION_CHEQUEO_S } from './chequeo.js';
 import { prepararAudio } from './sonido.js';
 import { $, fmtNum, fmtFecha, esc, FRIO_COMO } from './util.js';
 import {
@@ -39,7 +41,7 @@ const MINUTOS_LIBRE = [5, 10, 20, 30];
 const TIPOS = ['linea-base', 'calibracion', 'libre', 'color', 'bloques', 'programa', 'interocepcion', 'recuperacion'];
 const RETOS = ['calculo', 'frio', 'inmersion'];
 
-const RUTAS = ['inicio', 'sesion', 'fin', 'comparar', 'ajustes'];
+const RUTAS = ['inicio', 'sesion', 'fin', 'tendencia', 'comparar', 'ajustes'];
 const PERSONA_POR_DEFECTO = 'Mauro';
 
 const app = {
@@ -307,11 +309,38 @@ async function cargarMiRitmo() {
 
 const ritmoSesion = () => app.miRitmo.actual?.ritmo ?? 6;
 
+/** Almacén que se muestra: el de la demostración (en memoria) o el del celular. */
+function datosVista() {
+  if (!app.demo) return app.datos;
+  if (!app.datosDemo) app.datosDemo = crearDatosMemoria();
+  return app.datosDemo;
+}
+
+async function pintarChequeoHoy() {
+  let sesiones = [];
+  try { sesiones = (await datosVista().listarSesiones(app.persona)) || []; } catch { /* sin historial */ }
+  const hoyDia = diaDe(new Date().toISOString());
+  const dias = chequeosPorDia(sesiones);
+  const deHoy = dias.find((s) => diaDe(s.fecha) === hoyDia && s.resumen.chequeo.puntajes);
+  const nota = $('ini-chequeo-nota');
+  $('ini-ver-tendencia').hidden = !dias.length;
+  if (deHoy) {
+    nota.textContent = 'Ya lo hiciste hoy.';
+    $('btn-chequeo').textContent = 'Repetir';
+    $('ini-puntajes').innerHTML = htmlPuntajes(deHoy.resumen.chequeo.puntajes, { compacto: true });
+    $('ini-puntajes').hidden = false;
+  } else {
+    nota.textContent = '2 minutos, sentado y quieto. Mejor cada mañana, a la misma hora.';
+    $('btn-chequeo').textContent = 'Hacer chequeo';
+    $('ini-puntajes').hidden = true;
+  }
+}
+
 async function pintarInicio() {
   $('ini-persona').textContent = app.persona;
   pintarBanda();
   pintarEleccion();
-  await cargarMiRitmo();
+  await Promise.all([cargarMiRitmo(), pintarChequeoHoy()]);
 }
 
 function mensajeErrorBanda(e) {
@@ -401,17 +430,34 @@ function empezar() {
     return;
   }
   prepararAudio(); // dentro del toque: así los pitidos suenan después
-  if (eleccion.tipo === 'recuperacion') pedirAdvertencia(eleccion.reto, lanzarSesion);
+  if (eleccion.tipo === 'recuperacion') pedirAdvertencia(eleccion.reto, () => lanzarSesion());
   else lanzarSesion();
 }
 
-function lanzarSesion() {
+/** Chequeo diario: no cambia la sesión elegida abajo. */
+function empezarChequeo() {
+  if (app.motor) { location.hash = '#sesion'; return; }
+  if (!app.demo && !app.banda) {
+    avisoInicio('Primero conecta la banda. Para probar sin banda, activa el modo demostración en Ajustes.');
+    $('ini-aviso').scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    return;
+  }
+  lanzarSesion('chequeo');
+}
+
+function lanzarSesion(tipoForzado = null) {
   if (app.motor) { location.hash = '#sesion'; return; }
   if (app.demo && !app.datosDemo) app.datosDemo = crearDatosMemoria();
   const datos = datosDeSesion(app.demo, app.datos, app.datosDemo);
   let motor;
   try {
-    motor = crearSesion({
+    motor = tipoForzado === 'chequeo' ? crearSesion({
+      tipo: 'chequeo',
+      minutos: DURACION_CHEQUEO_S / 60,
+      ritmo: ritmoSesion(),
+      persona: app.persona,
+      datos,
+    }) : crearSesion({
       tipo: eleccion.tipo,
       minutos: eleccion.tipo === 'linea-base' ? 5 : eleccion.tipo === 'programa' ? eleccion.minutosPrograma
         : eleccion.tipo === 'libre' ? eleccion.minutosLibre : eleccion.minutos,
@@ -550,6 +596,7 @@ function prepararInicio() {
   paletaBloques.poner(eleccion.colores);
   $('btn-conectar').addEventListener('click', conectar);
   $('btn-empezar').addEventListener('click', empezar);
+  $('btn-chequeo').addEventListener('click', empezarChequeo);
 }
 
 // ---------------------------------------------------------------- Ajustes
@@ -690,6 +737,7 @@ function prepararAjustes() {
 
 let pantallaSesion;
 let pantallaComparar;
+let pantallaTendencia;
 
 function activarDemoDireccion() {
   app.demoDireccion = true;
@@ -725,6 +773,7 @@ async function mostrar() {
   if (ruta === 'inicio') await pintarInicio();
   else if (ruta === 'sesion') pantallaSesion.mostrar();
   else if (ruta === 'fin') await pantallaSesion.mostrarFin(app.resultado);
+  else if (ruta === 'tendencia') await pantallaTendencia.mostrar();
   else if (ruta === 'comparar') await pantallaComparar.mostrar();
   else if (ruta === 'ajustes') pintarAjustes();
 }
@@ -766,6 +815,7 @@ async function arrancar() {
 
   pantallaSesion = crearPantallaSesion(app);
   pantallaComparar = crearPantallaComparar(app);
+  pantallaTendencia = crearPantallaTendencia(app, datosVista);
   prepararInicio();
   prepararAjustes();
   $('btn-fin-inicio').addEventListener('click', () => { location.hash = '#inicio'; });

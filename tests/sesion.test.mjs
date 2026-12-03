@@ -899,7 +899,7 @@ test('columnas nuevas van al final y las viejas conservan el orden', () => {
     'coherencia_media', 'descartados', 'archivo', 'persona', 'color', 'adaptativo', 'parcial']);
   assert.deepEqual(colHist4.slice(13), ['tiempo_coherencia_s', 'amplitud', 'desfase_grados', 'acople', 'frenado_pct',
     'entropia', 'dfa_a1', 'reserva_vagal_pct', 'distracciones', 'reto', 'reactividad_lpm', 'reflejo_lpm',
-    'medio_camino_s', 'vuelta_s', 'rebote_pct', 'interocepcion_pct', 'programa', 'luz_y_sonido']);
+    'medio_camino_s', 'vuelta_s', 'rebote_pct', 'interocepcion_pct', 'programa', 'luz_y_sonido', 'estres', 'energia', 'recuperacion']);
   assert.deepEqual(colSeg4.slice(0, 16), ['sesion_id', 'fecha', 'persona', 'tipo_sesion', 'etiqueta', 'color', 'hex',
     'ritmo', 'inicio_s', 'fin_s', 'medir', 'pulso_medio', 'rmssd_ms', 'coherencia', 'amplitud', 'latidos']);
   assert.deepEqual(colSeg4.slice(16), ['tiempo_coherencia_s', 'desfase_grados', 'desfase_s', 'acople', 'frenado_pct',
