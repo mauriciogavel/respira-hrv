@@ -12,6 +12,17 @@ const HUECO_MAX_DIAS = 3;   // más días sin chequeo que esto: la línea se cor
 /** Tarjetas de los tres puntajes. `compacto`: sin la explicación. */
 export function htmlPuntajes(p, { compacto = false } = {}) {
   if (!p) return '';
+  if (compacto) {
+    return `<div class="puntajes-rejilla anillos">${PUNTAJES.map((x) => {
+      const v = p[x.id];
+      const largo = Number.isFinite(v) ? Math.max(0, Math.min(100, v)) * 2.136 : 0;
+      return `<div class="anillo serie-${x.id}"><svg viewBox="0 0 84 84" role="img" aria-label="${esc(x.nombre)} ${fmtEntero(v)}">`
+        + '<circle class="anillo-fondo" cx="42" cy="42" r="34"/>'
+        + `<circle class="anillo-valor" cx="42" cy="42" r="34" stroke-dasharray="${largo.toFixed(1)} 214" transform="rotate(-90 42 42)"/>`
+        + `<text x="42" y="50" text-anchor="middle">${fmtEntero(v)}</text></svg>`
+        + `<span class="anillo-nombre">${esc(x.nombre)}</span></div>`;
+    }).join('')}</div>`;
+  }
   return `<div class="puntajes-rejilla">${PUNTAJES.map((x) => {
     const v = p[x.id];
     const nivel = nivelPuntaje(x.id, v);

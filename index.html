@@ -23,7 +23,7 @@
     <section id="p-inicio" class="pantalla" hidden>
       <p class="saludo">Hola, <strong id="ini-persona">Mauro</strong></p>
 
-      <div class="tarjeta">
+      <div class="tarjeta banda-fila">
         <div class="fila-tarjeta">
           <div>
             <div id="ini-banda" class="estado-banda">Sin conectar</div>
@@ -48,15 +48,18 @@
       </div>
 
       <h2 class="titulo-seccion rotulo-seccion">Respirar</h2>
-      <div class="tipos principales" role="radiogroup" aria-label="Sesión para respirar">
+      <div class="tipos principales lista" role="radiogroup" aria-label="Sesión para respirar">
         <button type="button" class="tipo destacado" role="radio" data-tipo="libre">
+          <span class="tipo-icono ic-libre"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12c3 0 3-6 6-6s3 12 6 12 3-6 8-6"/></svg></span>
           <span class="tipo-nombre">Respiración libre</span><span class="tipo-nota">el ritmo se adapta a tu coherencia</span>
           <span class="insignia">Recomendada</span>
         </button>
         <button type="button" class="tipo" role="radio" data-tipo="programa" data-programa="calma">
+          <span class="tipo-icono ic-calma"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14a8 8 0 1 1-10-10 6 6 0 0 0 10 10z"/></svg></span>
           <span class="tipo-nombre">Calma</span><span class="tipo-nota">20 min</span>
         </button>
         <button type="button" class="tipo" role="radio" data-tipo="programa" data-programa="sueno">
+          <span class="tipo-icono ic-sueno"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14a8 8 0 1 1-10-10 6 6 0 0 0 10 10z"/><path d="M15 4v3M13.5 5.5h3"/></svg></span>
           <span class="tipo-nombre">Sueño</span><span class="tipo-nota">20 min</span>
         </button>
       </div>

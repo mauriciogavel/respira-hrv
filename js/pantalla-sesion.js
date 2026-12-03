@@ -471,7 +471,7 @@ export function crearPantallaSesion(app) {
       poner('m-pulso', e.pulso ? String(e.pulso) : '—');
       poner('m-rmssd', fmtEntero(e.rmssd));
       poner('m-coh', fmtEntero(e.coherencia));
-      poner('m-nivel', e.nivel ? `· ${e.nivel}` : '');
+      poner('m-nivel', e.nivel ? `coherencia ${e.nivel}` : '');
       $('m-nivel').dataset.nivel = e.nivel || '';
       $('m-coh-barra').dataset.nivel = e.nivel || '';
       // solo cuando cambia: reasignarla reinicia la transición CSS y la barra se queda atrás

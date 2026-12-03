@@ -324,3 +324,41 @@ body.luz-toque .luz-controles .boton { flex: 1; max-width: 220px; }
 .barra-coh > div[data-nivel="media"] { background: var(--coh-media); }
 .barra-coh > div[data-nivel="alta"] { background: var(--coh-alta); }
 #p-ajustes h3.rotulo-seccion { margin: 8px 0 0; }
+
+/* Anillos de puntaje (Inicio y Fin) */
+.puntajes-rejilla.anillos { text-align: center; gap: 6px; }
+.anillo { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
+.anillo svg { width: 84px; height: 84px; }
+.anillo-fondo { fill: none; stroke: var(--borde); stroke-width: 8; }
+.anillo-valor { fill: none; stroke: var(--serie); stroke-width: 8; stroke-linecap: round; }
+.anillo text { fill: var(--texto); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.anillo-nombre { font-size: .85rem; color: var(--tenue); }
+:root { --serie-estres: #ff7a6b; --serie-energia: #ffd166; --serie-recuperacion: #4be3a5; }
+
+/* Banda como fila compacta */
+.banda-fila { padding: 10px 14px; border-radius: 999px; }
+.banda-fila .estado-banda { font-size: .95rem; font-weight: 500; color: var(--tenue); }
+
+/* Respirar: filas con icono */
+.tipos.lista { grid-template-columns: 1fr; gap: 8px; }
+.tipos.lista .tipo { flex-direction: row; align-items: center; justify-content: flex-start; gap: 12px; min-height: 64px; flex-wrap: wrap; }
+.tipos.lista .tipo > span:not(.tipo-icono):not(.insignia) { display: block; }
+.tipos.lista .tipo .tipo-nombre { font-size: 1.05rem; }
+.tipo-icono { flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: #1e2a31; color: var(--coh-media); }
+.tipo.destacado .tipo-icono { background: var(--acento); color: var(--acento-texto); }
+.tipo .tipo-icono.ic-sueno { color: #b9a6ff; }
+.tipos.lista .tipo .tipo-nombre, .tipos.lista .tipo .tipo-nota { flex: 1 1 auto; }
+.tipos.lista .tipo > .tipo-nombre { flex: 0 1 auto; }
+.tipos.lista .tipo .tipo-nota { margin-left: auto; text-align: right; }
+.tipos.lista .tipo.destacado { align-items: center; }
+.tipos.lista .tipo.destacado .tipo-nombre, .tipos.lista .tipo.destacado .tipo-nota { flex: 1 0 calc(100% - 100px); margin-left: 0; text-align: left; }
+.tipos.lista .tipo.destacado .tipo-nota { margin-top: -4px; }
+
+/* Coherencia como píldora de color */
+#m-nivel { display: inline-block; margin-left: 8px; padding: 2px 10px; border-radius: 999px; font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--acento-texto); background: var(--tenue); }
+#m-nivel[data-nivel="baja"] { background: var(--coh-baja); }
+#m-nivel[data-nivel="media"] { background: var(--coh-media); }
+#m-nivel[data-nivel="alta"] { background: var(--coh-alta); }
+#m-nivel:empty { display: none; }
+.tarjeta, .metrica, .tipo { box-shadow: none; }
+.barra-coh { height: 14px; border-radius: 7px; }
