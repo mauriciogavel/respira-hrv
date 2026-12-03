@@ -43,6 +43,8 @@ export function crearPantallaSesion(app) {
   let wake = null;
   let ultimoCuadro = 0;
   let ultimaCurva = 0;
+  let cohVis = null;              // coherencia (%) y nivel que rodean el círculo
+  let nivelVis = '';
   let aperturaVis = APERTURA_QUIETA;
   let alfa = 0;
   const color = { desde: null, hacia: null, hexHacia: null, t0: 0, actual: null };
@@ -118,6 +120,16 @@ export function crearPantallaSesion(app) {
   }
 
   // ------------------------------------------------------------ dibujo
+  const COLOR_NIVEL = { baja: '#ff7a6b', media: '#6ab0ff', alta: '#4be3a5' };
+
+  function pintarFranja(e) {
+    const serie = (app.motor?.sesion.coherenciaSerie || []).slice(-60);
+    const cont = $('ses-franja-barras');
+    if (!serie.length) { cont.innerHTML = '<span class="nota">Aún sin lectura: llega después de ~75 s.</span>'; return; }
+    const { media, alta } = e.umbrales;
+    cont.innerHTML = serie.map((x) => `<i class="n-${x.pct >= alta ? 'alta' : x.pct >= media ? 'media' : 'baja'}"></i>`).join('');
+  }
+
   function dibujarCirculo(rgb) {
     const ctx = lienzo.getContext('2d');
     const w = lienzo.width;
@@ -137,6 +149,16 @@ export function crearPantallaSesion(app) {
     ctx.strokeStyle = 'rgba(232,240,242,0.10)';
     ctx.lineWidth = Math.max(1, w / 300);
     ctx.stroke();
+
+    if (cohVis !== null && luzActiva === '') {         // arco de coherencia sobre el aro
+      ctx.beginPath();
+      ctx.arc(cx, cy, rMax, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, Math.min(100, cohVis)) / 100);
+      ctx.strokeStyle = COLOR_NIVEL[nivelVis] || '#9fb1b6';
+      ctx.lineWidth = Math.max(4, w / 60);
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+    }
 
     const rHalo = Math.min(r * 1.22, Math.min(w, h) / 2);  // halo suave
     const g = ctx.createRadialGradient(cx, cy, r * 0.92, cx, cy, rHalo);
@@ -204,6 +226,8 @@ export function crearPantallaSesion(app) {
       aperturaVis += Math.max(-paso, Math.min(paso, objetivo - aperturaVis));
       alfa = Math.min(1, alfa + dt / 1.5);
       brillo = brilloEn(e.segmento, e.t);
+      cohVis = e.coherencia;
+      nivelVis = e.nivel || '';
       const seg = e.segmento;
       const rgb = colorActual(seg.color.hex, ahora, seg.fundido_s ? seg.fundido_s * 1000 : TRANSICION_COLOR_MS);
       if (luzActiva === 'completa') {
@@ -214,7 +238,7 @@ export function crearPantallaSesion(app) {
         dibujarCirculo(rgb);
       }
       avisarFase(m.sesion.estimulos, e.iniciada ? g : null);
-      if (ahora - ultimaCurva > 1000) { ultimaCurva = ahora; dibujarCurva(); }
+      if (ahora - ultimaCurva > 1000) { ultimaCurva = ahora; dibujarCurva(); pintarFranja(e); }
     }
     raf = requestAnimationFrame(cuadro);
   }
@@ -396,6 +420,7 @@ export function crearPantallaSesion(app) {
     mostrarSi('ses-circulo', !esInter && !textoGrande);
     mostrarSi('ses-metricas', !esInter);
     mostrarSi('ses-curva', !esInter);
+    mostrarSi('ses-franja', !esInter);
     mostrarSi('ses-pregunta', e.iniciada && clase === 'pregunta');
     mostrarSi('btn-entre', clase === 'entrar');
     mostrarSi('btn-sali', clase === 'agua');

@@ -215,3 +215,18 @@ test('recalcular sesiones viejas no borra los puntajes del chequeo', async () =>
   const w = (await datos.listarSesiones('M')).find((x) => x.id === 'w');
   assert.ok(w.resumen.chequeo.medidas.latidos > 100);
 });
+
+test('calendario de coherencia: un cuadro por día, con el color del nivel y sin chequeos', async () => {
+  const { htmlCalendarioCoherencia } = await import('../js/pantalla-tendencia.js');
+  const hoy = '2026-12-03T15:00:00';
+  const ses = [
+    { tipo: 'libre', fecha: '2026-12-03T10:00:00', resumen: { coherenciaMedia: 80 } },
+    { tipo: 'libre', fecha: '2026-12-02T10:00:00', resumen: { coherenciaMedia: 20 } },
+    { tipo: 'chequeo', fecha: '2026-12-01T10:00:00', resumen: { coherenciaMedia: 90 } },
+  ];
+  const h = htmlCalendarioCoherencia(ses, hoy);
+  assert.equal((h.match(/<i /g) || []).length, 28);
+  assert.equal((h.match(/n-alta/g) || []).length, 1);
+  assert.equal((h.match(/n-baja/g) || []).length, 1);
+  assert.equal(htmlCalendarioCoherencia([], hoy), '');
+});

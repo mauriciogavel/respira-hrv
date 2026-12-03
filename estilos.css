@@ -362,3 +362,31 @@ body.luz-toque .luz-controles .boton { flex: 1; max-width: 220px; }
 #m-nivel:empty { display: none; }
 .tarjeta, .metrica, .tipo { box-shadow: none; }
 .barra-coh { height: 14px; border-radius: 7px; }
+
+/* Franja de 5 minutos y calendario */
+.franja-barras, .calendario { --c-baja: #ff7a6b; --c-media: #6ab0ff; --c-alta: #4be3a5; }
+.franja-barras { display: flex; height: 30px; border-radius: 6px; overflow: hidden; background: var(--borde); margin-top: 8px; align-items: center; }
+.franja-barras i { flex: 1; height: 100%; }
+.franja-barras .nota { padding: 0 8px; margin: 0; }
+.n-baja { background: var(--coh-baja); } .n-media { background: var(--coh-media); } .n-alta { background: var(--coh-alta); }
+.leyenda-coh { font-size: .8rem; color: var(--tenue); }
+.l-baja { color: var(--coh-baja); } .l-media { color: var(--coh-media); } .l-alta { color: var(--coh-alta); } .l-nada { color: var(--borde); }
+.calendario { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+.calendario i { height: 26px; border-radius: 6px; display: block; }
+.calendario .dia-vacio { background: #1e2a31; }
+.calendario .dia-vacio.hoy { background: none; border: 1px dashed var(--tenue); }
+.leyenda-cal { font-size: .8rem; color: var(--tenue); margin: 8px 0 0; }
+.leyenda-cal b { margin-left: 8px; }
+.leyenda-cal b:first-child { margin-left: 0; }
+
+/* Ajustes: filas que se abren */
+.fila-ajuste { background: var(--superficie); border: 1px solid var(--borde); border-radius: var(--radio); overflow: hidden; }
+.fila-ajuste > summary { list-style: none; display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 14px; cursor: pointer; }
+.fila-ajuste > summary::-webkit-details-marker { display: none; }
+.fila-icono { flex: none; width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; color: var(--acento-texto); }
+.fila-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.fila-titulo { font-weight: 600; }
+.fila-sub { font-size: .85rem; color: var(--tenue); }
+.fila-chevron { flex: none; color: var(--tenue); transition: transform .2s; }
+.fila-ajuste[open] > summary .fila-chevron { transform: rotate(90deg); }
+.fila-ajuste > .tarjeta { border: 0; border-top: 1px solid var(--borde); border-radius: 0; }

@@ -222,6 +222,7 @@ function pintarEleccion() {
   document.querySelectorAll('#op-minutos-libre .chip').forEach((b) => b.setAttribute('aria-checked', String(Number(b.dataset.min) === eleccion.minutosLibre)));
   document.querySelectorAll('#op-niveles .chip').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.nivel === eleccion.nivelReto)));
   const nv = nivelReto(eleccion.nivelReto);
+  $('aj-sub-nivel').textContent = `${nv.nombre} · media desde ${nv.media} %, alta desde ${nv.alta} %`;
   $('op-nivel-valor').textContent = `· coherencia media desde ${nv.media} %, alta desde ${nv.alta} %`;
   $('op-nivel-nota').textContent = 'Cuanto más difícil, más regular debe ser tu ritmo para llegar a coherencia media y alta. Sube de nivel cuando casi todo el tiempo estés en alta.';
   $('op-adaptativo').checked = eleccion.adaptativo;
@@ -269,6 +270,7 @@ function pintarProgramaYEstimulos() {
   $('op-hz-caja').hidden = eleccion.tipo === 'programa';
   $('op-hz-programa').hidden = eleccion.tipo !== 'programa';
   $('op-hz-programa').textContent = HZ_PROGRAMA;
+  $('aj-sub-sonido').textContent = `Tonos: ${{ no: 'no', cada5: 'cada 5 s', cambio: 'al cambiar' }[est.tonosCoh]}${est.sonido ? ' · campana' : ''}${est.vibracion ? ' · vibración' : ''}${est.binaural ? ' · binaurales' : ''}`;
   $('op-hz').value = String(est.hz);
   $('op-hz-valor').textContent = fmtHz(est.hz);
   $('op-volumen').value = String(est.volumen);

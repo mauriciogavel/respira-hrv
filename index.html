@@ -188,6 +188,10 @@
         <div class="metrica"><span class="rotulo">Ritmo</span><span id="m-ritmo" class="valor-grande">—</span><span class="unidad">/min</span></div>
         <div class="metrica"><span class="rotulo" id="m-extra-rotulo">Faltan</span><span id="m-extra" class="valor-grande">—</span><span class="unidad" id="m-extra-unidad"></span></div>
       </div>
+      <div id="ses-franja" class="tarjeta franja">
+        <div class="fila-tarjeta"><span class="rotulo">Últimos 5 minutos</span><span class="leyenda-coh"><b class="l-baja">baja</b> · <b class="l-media">media</b> · <b class="l-alta">alta</b></span></div>
+        <div id="ses-franja-barras" class="franja-barras" role="img" aria-label="Coherencia de los últimos 5 minutos"></div>
+      </div>
       <div id="ses-curva" class="tarjeta curva">
         <div class="rotulo">Pulso del último minuto</div>
         <canvas id="lienzo-curva" aria-hidden="true"></canvas>
@@ -255,14 +259,17 @@
       <h2 class="titulo-seccion">Ajustes</h2>
 
       <h3 class="rotulo-seccion">Experiencia</h3>
+      <details class="fila-ajuste"><summary><span class="fila-icono" style="background:#6ab0ff"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></span><span class="fila-texto"><span class="fila-titulo">Dificultad</span><span id="aj-sub-nivel" class="fila-sub"></span></span><svg class="fila-chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
       <div id="op-nivel" class="tarjeta opciones">
         <div class="rotulo">Dificultad <span id="op-nivel-valor" class="nivel"></span></div>
         <div class="chips" id="op-niveles" role="radiogroup" aria-label="Dificultad"></div>
         <p id="op-nivel-nota" class="nota"></p>
       </div>
 
+      </details>
+      <details class="fila-ajuste"><summary><span class="fila-icono" style="background:#3dd6b5"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg></span><span class="fila-texto"><span class="fila-titulo">Sonido, luz y avisos</span><span id="aj-sub-sonido" class="fila-sub"></span></span><svg class="fila-chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
       <div id="op-estimulos" class="tarjeta opciones">
-        <div class="rotulo">Sonido, luz y avisos</div>
+        
         <div class="rotulo">Pantalla</div>
         <div class="chips" id="op-pantalla" role="radiogroup" aria-label="Pantalla">
           <button type="button" class="chip" role="radio" data-pantalla="normal">Con datos</button>
@@ -306,6 +313,7 @@
         </div>
       </div>
 
+      </details>
       <div class="tarjeta">
         <div class="fila-tarjeta">
           <div>

@@ -1,5 +1,6 @@
 // Pantalla Tendencia y piezas HTML de los puntajes del chequeo diario. Las funciones html* y
 // svgTendencia son puras (sin DOM): se prueban en Node.
+import { nivelCoherencia } from './calc.js';
 import { $, fmtNum, fmtEntero, fmtFecha, esc } from './util.js';
 import {
   PUNTAJES, nivelPuntaje, serieDiaria, cambioSemanal, textoCambio, chequeosPorDia, MIN_DIAS_PERSONAL, diaDe,
@@ -59,6 +60,31 @@ export function htmlChequeoFin(s, previas = []) {
   }
   html += '<p class="nota">Son una guía de bienestar, no un diagnóstico.</p>';
   return html + '<a class="enlace" href="#tendencia">Ver tendencia</a></div>';
+}
+
+// ------------------------------------------------------------ calendario
+
+/** Calendario de 4 semanas: un cuadro por día, del color de la coherencia media de sus sesiones. */
+export function htmlCalendarioCoherencia(sesiones, hoyIso, dias = 28) {
+  const porDia = new Map();
+  for (const s of sesiones || []) {
+    const c = s?.resumen?.coherenciaMedia;
+    if (!s || s.tipo === 'chequeo' || s.parcial || s.enCurso || !finito(c) || !diaDe(s.fecha)) continue;
+    const d = diaDe(s.fecha);
+    (porDia.get(d) || porDia.set(d, []).get(d)).push(c);
+  }
+  if (!porDia.size) return '';
+  const lista = diasDelRango(dias, hoyIso);
+  const celdas = lista.map((d, i) => {
+    const v = porDia.get(d);
+    if (!v) return `<i class="dia-vacio${i === lista.length - 1 ? ' hoy' : ''}" title="${esc(etiquetaDia(d))}: sin sesión"></i>`;
+    const media = v.reduce((a, b) => a + b, 0) / v.length;
+    const n = nivelCoherencia(media);
+    return `<i class="n-${n}" title="${esc(etiquetaDia(d))}: coherencia ${n} (${fmtEntero(media)} %)"></i>`;
+  }).join('');
+  return '<div class="tarjeta"><div class="fila-tarjeta"><span class="rotulo">Coherencia por día</span><span class="nota">4 semanas</span></div>'
+    + `<div class="calendario" role="img" aria-label="Coherencia de los últimos ${dias} días">${celdas}</div>`
+    + '<p class="leyenda-cal"><b class="l-baja">■</b> Baja <b class="l-media">■</b> Media <b class="l-alta">■</b> Alta <b class="l-nada">■</b> Sin sesión</p></div>';
 }
 
 // ------------------------------------------------------------ gráfico
@@ -192,8 +218,9 @@ export function crearPantallaTendencia(app, datosVista) {
     const cont = $('ten-contenido');
     const hoyIso = new Date().toISOString();
     const todos = chequeosPorDia(sesiones);
+    const calendario = htmlCalendarioCoherencia(sesiones, hoyIso);
     if (!todos.length) {
-      cont.innerHTML = `<div class="tarjeta"><p class="nota">Aún no tienes chequeos. Haz el primero desde Inicio: son 2 minutos,
+      cont.innerHTML = calendario + `<div class="tarjeta"><p class="nota">Aún no tienes chequeos. Haz el primero desde Inicio: son 2 minutos,
         sentado y quieto. Hazlo cada mañana, a la misma hora, para que la tendencia sea comparable.</p>
         <a class="enlace" href="#inicio">Ir a Inicio</a></div>`;
       return;
@@ -201,7 +228,7 @@ export function crearPantallaTendencia(app, datosVista) {
     const serie = serieDiaria(sesiones, vista.dias, hoyIso);
     const ids = vista.serie === 'todas' ? PUNTAJES.map((x) => x.id) : [vista.serie];
     const ultimo = todos[todos.length - 1];
-    let html = htmlResumenTendencia(serieDiaria(sesiones, 90, hoyIso), hoyIso);
+    let html = htmlResumenTendencia(serieDiaria(sesiones, 90, hoyIso), hoyIso) + calendario;
     if (!serie.length) {
       html += `<div class="tarjeta"><p class="nota">No hay chequeos en los últimos ${vista.dias} días.</p></div>`;
     } else {
