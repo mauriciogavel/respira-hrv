@@ -186,3 +186,46 @@ export function tonoCoherencia(nivel, volumen = 1) {
     });
   } catch { /* sin audio */ }
 }
+
+// ---------------------------------------------------------------- cuencos tibetanos (Prueba VAS)
+
+// Parciales de un cuenco cantor: no son armónicos (1 : 2,71 : 5,06 : 8,0). Cada parcial son dos
+// tonos casi iguales, así «laten» despacio como un cuenco real; los agudos se apagan antes.
+const PARCIALES = [
+  { r: 1, amp: 1, caida: 7, lat: 0.9 },
+  { r: 2.71, amp: 0.45, caida: 4.5, lat: 1.7 },
+  { r: 5.06, amp: 0.2, caida: 2.6, lat: 2.6 },
+  { r: 8.0, amp: 0.08, caida: 1.4, lat: 3.4 },
+];
+export const CUENCO_INHALA_HZ = 392; // agudo: empieza la inhalación
+export const CUENCO_EXHALA_HZ = 262; // grave: empieza la exhalación
+
+/** Toca un cuenco: agudo al inhalar, grave (`grave`) al exhalar. `volumen` de 0 a 1. Nunca lanza. */
+export function cuenco(grave, volumen = 0.5) {
+  try {
+    const ctx = prepararAudio();
+    if (!ctx || !(volumen > 0.01)) return;
+    const t0 = ctx.currentTime + 0.02;
+    const base = grave ? CUENCO_EXHALA_HZ : CUENCO_INHALA_HZ;
+    const salida = ctx.createGain();
+    salida.gain.value = 0.22 * Math.min(1, volumen);
+    salida.connect(ctx.destination);
+    for (const p of PARCIALES) {
+      for (const signo of [-0.5, 0.5]) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = base * p.r + signo * p.lat;
+        const pico = (p.amp / 2) * (grave ? 1 : 0.85);
+        // golpe suave con mazo de fieltro: entra en 15 ms y se apaga largo
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(pico, t0 + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + p.caida);
+        osc.connect(g).connect(salida);
+        osc.start(t0);
+        osc.stop(t0 + p.caida + 0.05);
+      }
+    }
+    setTimeout(() => { try { salida.disconnect(); } catch { /* ya */ } }, 7500);
+  } catch { /* sin audio */ }
+}

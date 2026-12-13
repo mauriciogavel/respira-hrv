@@ -41,6 +41,7 @@ export const NOMBRES_TIPO = {
   recuperacion: 'Recuperación',
   programa: 'Programa',
   chequeo: 'Chequeo diario',
+  vas: 'Prueba VAS',
 };
 
 /** Cómo poner el frío en la cara: se lee antes de empezar (durante el reto no se ve la pantalla). */

@@ -3,6 +3,7 @@ import { compararColores, curvasRespuesta, compararRecuperacion, historialIntero
 import { MEDIDAS, MEDIDA_POR_ID } from './medidas-info.js';
 import { cambioPulso } from './fin-medidas.js';
 import { $, fmtEntero, fmtNum, esc } from './util.js';
+import { compararVas, etiquetaEstimulo } from './vas.js';
 
 const POCOS = 'aún pocos datos para concluir';
 const CLAVE = 'respira-comparar';
@@ -17,7 +18,7 @@ function guardar(o) {
 
 export function crearPantallaComparar(app) {
   const g0 = leerGuardado();
-  let pestana = ['colores', 'recuperacion', 'interocepcion'].includes(g0.pestana) ? g0.pestana : 'colores';
+  let pestana = ['colores', 'recuperacion', 'interocepcion', 'vas'].includes(g0.pestana) ? g0.pestana : 'colores';
   let medida = MEDIDA_POR_ID[g0.medida] ? g0.medida : 'coherencia';
   let fuente = 'ambas';
   let incluirAdaptativas = false;
@@ -55,6 +56,7 @@ export function crearPantallaComparar(app) {
     if (!datosCargados) return;
     if (pestana === 'recuperacion') pintarRecuperacion();
     else if (pestana === 'interocepcion') pintarInterocepcion();
+    else if (pestana === 'vas') pintarVas();
     else pintarColores();
   }
 
@@ -201,6 +203,26 @@ export function crearPantallaComparar(app) {
       <p>Última: <strong>${fmtEntero(ult.precision)} %</strong> de precisión${ult.confianza !== null ? ` · confianza ${fmtNum(ult.confianza, 1)} de 10` : ''}.</p>
       <p class="nota">Precisión: qué tan cerca estuvo tu conteo de tus latidos reales.</p>
     </div>`;
+  }
+
+  function pintarVas() {
+    const { nSesiones, filas } = compararVas(datosCargados.sesiones);
+    if (!filas.length) {
+      $('cmp-lista').innerHTML = '<p class="vacio">Aún no hay pruebas VAS con pasadas.</p>';
+      return;
+    }
+    const lpm = (x) => (x === null ? '—' : `${x > 0 ? '+' : x < 0 ? '−' : ''}${fmtNum(Math.abs(x), 1)} lpm`);
+    const pct = (a, b) => (b ? `${fmtEntero((100 * a) / b)} %` : '—');
+    $('cmp-lista').innerHTML = `<p class="nota">${plural(nSesiones, 'prueba', 'pruebas')} de ${esc(app.persona)}. Por estímulo: qué tan seguido sentiste el cambio y cuánto cambió el pulso en el ciclo de respiración siguiente.</p>`
+      + filas.map((f) => `<div class="tarjeta cmp-color">
+        <div class="cmp-cabeza">
+          <span class="cmp-nombre">${f.estimulo?.blanco ? '' : `<span class="punto" style="background:${esc(f.estimulo?.color?.hex)}"></span>`}${esc(etiquetaEstimulo(f.estimulo))}</span>
+          <span class="nota">${plural(f.n, 'pasada', 'pasadas')}</span>
+        </div>
+        <p class="cmp-texto">Sentiste el cambio: ${f.sentidas} (${pct(f.sentidas, f.n)}) · Cambio medio: ${lpm(f.cambioMedio)} · Cambios claros: ${f.claros}${f.latenciaMedia !== null ? ` · Tardaste ${fmtNum(f.latenciaMedia, 1)} s` : ''}</p>
+        ${f.n < 5 ? `<p class="cmp-pocos">${POCOS}</p>` : ''}
+      </div>`).join('')
+      + '<p class="nota">Compara cada color con «En blanco»: si se siente igual de seguido, el cambio no viene del color.</p>';
   }
 
   function barra(rotulo, est, bajo, alto, hex, fmt) {

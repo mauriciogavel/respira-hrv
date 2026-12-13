@@ -441,3 +441,106 @@ body.luz-toque .luz-controles .boton { flex: 1; max-width: 220px; }
 .linea-sesion .zona-media { fill: var(--coh-media); opacity: .14; }
 .linea-sesion .zona-baja { fill: var(--coh-baja); opacity: .14; }
 .linea-sesion .trazo { fill: none; stroke: var(--texto); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+/* Prueba VAS */
+.vas-vivo { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+.vas-respira { font-weight: 600; min-width: 4.5em; }
+.indicador { font-size: .9rem; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--borde); color: var(--tenue); }
+.indicador.verde { border-color: var(--acento); color: var(--acento); }
+.indicador.ambar { border-color: #ffd59a; color: #ffd59a; }
+.vas-fase { font-size: 1.4rem; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.vas-botones { display: flex; flex-direction: column; gap: 10px; }
+.vas-botones .boton.grande { min-height: 76px; font-size: 1.4rem; }
+#vas-controles.bloqueado { opacity: .4; pointer-events: none; }
+.tabla-vas { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.tabla-vas th { text-align: left; color: var(--tenue); font-weight: 400; padding: 4px 4px 4px 0; }
+.tabla-vas td { padding: 5px 4px 5px 0; border-top: 1px solid var(--borde); vertical-align: top; }
+.tabla-vas tr.tenue td { opacity: .5; }
+details.tarjeta summary { cursor: pointer; }
+/* el aviso ocupa siempre su lugar: los botones no saltan al aparecer */
+.vas-aviso { visibility: hidden; min-height: 2.9em; }
+.vas-aviso.visible { visibility: visible; }
+
+/* Prueba VAS con el diseño del modo Manual de ChromoFreq */
+body.vas-activo { background: #060607; }
+body.vas-activo .barra .marca { color: rgba(244,243,241,.44); }
+#p-vas {
+  --fg: #f4f3f1; --fg2: rgba(244,243,241,.8); --fg3: rgba(244,243,241,.62); --fg4: rgba(244,243,241,.44);
+  --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.15); --card: rgba(255,255,255,.04); --card2: rgba(255,255,255,.08);
+  --hair: rgba(255,255,255,.14); --brillo: transparent;
+  font-family: "Manrope", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--fg); position: relative;
+}
+#p-vas::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(70% 45% at 50% 18%, color-mix(in srgb, var(--brillo) 30%, transparent), transparent 70%);
+  transition: background .6s;
+}
+#p-vas .ses-tiempo { color: var(--fg3); font-weight: 300; }
+#p-vas .ses-etiqueta { font-weight: 700; letter-spacing: -.01em; }
+.vas-luz {
+  --c: #000; width: 100%; height: 28vh; min-height: 140px; border-radius: 28px; background: var(--c);
+  box-shadow: inset 0 0 0 1px var(--hair), 0 18px 60px -18px var(--c);
+}
+.vas-vivo { color: var(--fg2); font-weight: 600; }
+.indicador { border-color: var(--line2); color: var(--fg3); font-weight: 700; font-size: .82rem; }
+.vas-fase { font-weight: 700; letter-spacing: -.015em; }
+#p-vas .ses-subfase { color: var(--fg3); font-size: .98rem; }
+#p-vas .boton { border-radius: 18px; font-weight: 700; }
+#p-vas .boton.principal { background: #f4f3f1; color: #0b0b0c; }
+#p-vas .boton.secundario { background: var(--card2); border-color: transparent; color: var(--fg); }
+#p-vas .boton.peligro { border-radius: 18px; }
+#p-vas .ses-aviso { background: var(--card2); border-color: var(--line2); color: var(--fg); border-radius: 18px; }
+#p-vas .nota { color: var(--fg3); }
+
+.vas-panel { display: flex; flex-direction: column; gap: 14px; transition: opacity .3s; }
+.vas-huering { --c: #00ff66; position: relative; width: min(100%, 260px); aspect-ratio: 1; margin: 6px auto 0; container-type: inline-size; }
+.vas-huering .hr {
+  position: absolute; inset: 0; border-radius: 50%; cursor: pointer; touch-action: none;
+  background: conic-gradient(from 0deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 14cqw), #000 calc(100% - 14cqw + 1px));
+          mask: radial-gradient(farthest-side, transparent calc(100% - 14cqw), #000 calc(100% - 14cqw + 1px));
+}
+.vas-huering .hm {
+  --a: 0deg; position: absolute; left: 50%; top: 50%; width: 12cqw; height: 12cqw; margin: -6cqw 0 0 -6cqw; border-radius: 50%;
+  background: var(--c); border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.25), 0 4px 14px rgba(0,0,0,.45); pointer-events: none;
+  transform: rotate(var(--a)) translateY(-43cqw) rotate(calc(var(--a) * -1));
+}
+.vas-huering .hc {
+  position: absolute; left: 50%; top: 50%; width: 56cqw; height: 56cqw; translate: -50% -50%; border-radius: 50%; overflow: hidden;
+  display: grid; place-content: center; text-align: center; cursor: pointer; padding: 0 6cqw;
+  background: var(--c); box-shadow: inset 0 0 0 1px var(--hair), 0 0 46px -6px var(--c); transition: box-shadow .3s;
+}
+.vas-huering .hc b { font-size: 6.4cqw; font-weight: 800; line-height: 1.15; }
+.vas-huering .hc small { font-size: 4.4cqw; font-weight: 700; opacity: .8; margin-top: 3px; }
+.vas-huering .hc input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.vas-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; padding: 2px; }
+.vas-dots button {
+  width: 34px; height: 34px; border-radius: 50%; background: var(--c); border: 0; padding: 0; cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--hair); transition: transform .15s, box-shadow .2s;
+}
+.vas-dots button.on { box-shadow: 0 0 0 3px #141417, 0 0 0 5px #f4f3f1; }
+.vas-dots button.blanco { background: transparent; box-shadow: inset 0 0 0 2px var(--fg4); }
+.vas-dots button.blanco.on { box-shadow: inset 0 0 0 2px var(--fg4), 0 0 0 3px #141417, 0 0 0 5px #f4f3f1; }
+.vas-box { padding: 18px 14px 14px; border-radius: 22px; background: var(--card); border: 1px solid var(--line); }
+.vas-sec { text-align: center; font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--fg3); margin-bottom: 10px; }
+.vas-freq { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.vas-freq .step {
+  width: 52px; height: 52px; border-radius: 16px; background: var(--card2); border: 0; color: var(--fg2);
+  font: 300 28px "Manrope", system-ui, sans-serif; display: grid; place-items: center; cursor: pointer;
+}
+.vas-freq .step:active { transform: scale(.92); }
+.vas-val { display: flex; align-items: baseline; gap: 6px; }
+#vas-num {
+  width: 140px; background: transparent; border: 0; outline: none; color: var(--fg); text-align: center;
+  font: 200 54px "Manrope", system-ui, sans-serif; letter-spacing: -.04em; font-variant-numeric: tabular-nums;
+}
+#vas-num::placeholder { color: var(--fg4); }
+.vas-val span { font-size: 13px; font-weight: 800; letter-spacing: .2em; color: var(--fg3); }
+.vas-g3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pchip {
+  min-height: 50px; border-radius: 13px; background: var(--card2); color: var(--fg2); border: 0; cursor: pointer;
+  font: 700 15px "Manrope", system-ui, sans-serif; font-variant-numeric: tabular-nums; transition: background .2s, color .2s;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 4px 2px; line-height: 1.1;
+}
+.pchip small { font-size: 11px; font-weight: 600; opacity: .75; margin-top: 2px; }
+.pchip.on { background: #f4f3f1; color: #0b0b0c; }
+.vas-nota { margin: 10px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--fg3); text-align: center; }

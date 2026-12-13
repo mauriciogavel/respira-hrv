@@ -10,6 +10,9 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="iconos/icono-192.png" type="image/png">
   <link rel="apple-touch-icon" href="iconos/icono-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@200..800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="estilos.css">
 </head>
 <body>
@@ -73,6 +76,7 @@
         <button type="button" class="chip tipo" role="radio" data-tipo="bloques">Bloques</button>
         <button type="button" class="chip tipo" role="radio" data-tipo="interocepcion">Interocepción</button>
         <button type="button" class="chip tipo" role="radio" data-tipo="recuperacion">Recuperación</button>
+        <button type="button" class="chip tipo" role="radio" data-tipo="vas">Prueba VAS</button>
       </div>
       <div id="op-libre" class="opciones" hidden>
         <div class="rotulo">Duración</div>
@@ -148,6 +152,16 @@
         </div>
       </div>
 
+      <div id="op-vas" class="opciones" hidden>
+        <p class="nota">La banda la lleva la persona a quien le tomas el pulso. Ella respira con los cuencos (6 por minuto: agudo, inhala; grave, exhala), con los ojos cerrados. Primero 2 min de base sin color; luego cada color que toques empieza una pasada. Marca «Sentí el cambio» cuando lo sientas, o «No sentí nada». Haz también pasadas «En blanco»: el mismo gesto sin color.</p>
+        <label class="interruptor">
+          <input type="checkbox" id="op-vas-luz">
+          <span class="interruptor-texto">Luz en esta pantalla<small>La parte de arriba de la pantalla se enciende con el color y su frecuencia. Apágalo si usas otra lámpara o un filtro.</small></span>
+        </label>
+        <label class="rotulo" for="op-vas-volumen">Volumen de los cuencos <span id="op-vas-volumen-valor" class="nivel"></span></label>
+        <input id="op-vas-volumen" class="deslizador" type="range" min="0" max="100" step="5">
+      </div>
+
       <p id="ini-aviso" class="aviso-suave" hidden></p>
       <button id="btn-empezar" class="boton principal" type="button">Empezar</button>
     </section>
@@ -202,6 +216,50 @@
       </div>
     </section>
 
+    <!-- Prueba VAS -->
+    <section id="p-vas" class="pantalla pantalla-sesion" hidden>
+      <div class="ses-cabeza">
+        <span class="ses-etiqueta">Prueba VAS</span>
+        <span id="vas-tiempo" class="ses-tiempo">0:00</span>
+      </div>
+      <div id="vas-luz" class="vas-luz" aria-hidden="true"></div>
+      <div class="vas-vivo">
+        <span id="vas-respira" class="vas-respira">Inhala</span>
+        <span id="vas-pulso">— lpm</span>
+        <span id="vas-indicador" class="indicador gris">Midiendo…</span>
+      </div>
+      <div class="ses-guia">
+        <div id="vas-fase" class="vas-fase">Preparando…</div>
+        <div id="vas-sub" class="ses-subfase"></div>
+      </div>
+      <p id="vas-aviso" class="ses-aviso vas-aviso" role="status"></p>
+      <div class="vas-botones">
+        <button id="btn-vas-senti" class="boton principal grande" type="button">Sentí el cambio</button>
+        <button id="btn-vas-nada" class="boton secundario" type="button">No sentí nada</button>
+      </div>
+      <div id="vas-controles" class="vas-panel">
+        <div class="vas-huering" id="vas-huering">
+          <div class="hr" id="vas-anillo" role="slider" aria-label="Tono del color: arrastra y suelta para pasarlo"></div>
+          <span class="hm" id="vas-marca"></span>
+          <label class="hc" id="vas-centro" title="Afinar el color"><b id="vas-hex">Elige un color</b><small id="vas-hex-sub"></small><input type="color" id="vas-color" aria-label="Afinar el color"></label>
+        </div>
+        <div class="vas-dots" id="vas-colores" aria-label="Colores"></div>
+        <div class="vas-box">
+          <div class="vas-sec">Frecuencia</div>
+          <div class="vas-freq">
+            <button class="step" id="vas-menos" type="button" aria-label="Menos">−</button>
+            <div class="vas-val"><input id="vas-num" type="text" inputmode="decimal" autocomplete="off" aria-label="Frecuencia en Hz"><span>HZ</span></div>
+            <button class="step" id="vas-mas" type="button" aria-label="Más">+</button>
+          </div>
+          <div class="vas-g3" id="vas-hz" role="group" aria-label="Frecuencias de los chakras"></div>
+          <p id="vas-hz-nota" class="vas-nota"></p>
+        </div>
+      </div>
+      <p id="vas-banda" class="nota centro"></p>
+      <button id="btn-vas-reconectar" class="boton secundario" type="button" hidden>Reconectar</button>
+      <button id="btn-vas-terminar" class="boton peligro" type="button">Terminar</button>
+    </section>
+
     <div id="luz-completa" class="luz-completa" hidden></div>
     <div id="luz-controles" class="luz-controles">
       <button id="btn-luz-datos" class="boton secundario" type="button">Ver datos</button>
@@ -224,6 +282,7 @@
         <button type="button" class="chip" data-pestana="colores">Colores</button>
         <button type="button" class="chip" data-pestana="recuperacion">Recuperación</button>
         <button type="button" class="chip" data-pestana="interocepcion">Interocepción</button>
+        <button type="button" class="chip" data-pestana="vas">VAS</button>
       </div>
       <div id="cmp-colores">
       <div class="chips" id="cmp-medida" role="radiogroup" aria-label="Qué medida"></div>
@@ -344,6 +403,7 @@
           <button id="btn-csv-historial" class="boton secundario" type="button">Sesiones</button>
           <button id="btn-csv-segmentos" class="boton secundario" type="button">Segmentos</button>
           <button id="btn-csv-latidos" class="boton secundario" type="button">Latidos</button>
+          <button id="btn-csv-vas" class="boton secundario" type="button">Pasadas VAS</button>
         </div>
         <p id="aj-csv-msg" class="nota"></p>
       </div>

@@ -5,6 +5,7 @@ import { faseGuia, planSesion, metricasSegmento, elegirRitmo } from './guia.js';
 import { crearAdaptativo } from './adaptativo.js';
 import { resumenSesion } from './resumen.js';
 import { alinearLatidos } from './alinear.js';
+import { reconciliarVas } from './vas.js';
 import { lineaBaseDe, ajusteResonancia, cicloEn } from './medidas.js';
 import { resumenChequeo } from './chequeo.js';
 import {
@@ -653,6 +654,7 @@ export function reconciliarSesion(s, latidos = [], segmentosExistentes = []) {
 export async function reconciliarAbandonadas(datos) {
   const enCurso = (await datos.listarTodas()).filter((s) => s.enCurso);
   for (const s of enCurso) {
+    if (s.tipo === 'vas') { await datos.guardarSesion(reconciliarVas(s, await datos.latidosDe(s.id))); continue; }
     const [lat, segs] = await Promise.all([datos.latidosDe(s.id), datos.segmentosDe(s.id)]);
     const r = reconciliarSesion(s, lat, segs);
     if (r.segmentos.length) await datos.guardarSegmentos(r.segmentos);

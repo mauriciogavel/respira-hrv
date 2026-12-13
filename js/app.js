@@ -14,6 +14,8 @@ import { crearPantallaTendencia, htmlPuntajes } from './pantalla-tendencia.js';
 import { chequeosPorDia, diaDe, DURACION_CHEQUEO_S } from './chequeo.js';
 import { prepararAudio } from './sonido.js';
 import { $, fmtNum, fmtFecha, esc, FRIO_COMO } from './util.js';
+import { crearSesionVas, filasPasadas, columnasPasadas } from './vas.js';
+import { crearPantallaVas } from './pantalla-vas.js';
 import {
   PROGRAMAS, MINUTOS_PROGRAMA, SOLFEGGIO, ESTIMULOS_POR_DEFECTO, normalizarEstimulos,
   estimulosDeSesion, bandaHz,
@@ -38,10 +40,10 @@ export const ADVERTENCIAS_RETO = {
   ],
 };
 const MINUTOS_LIBRE = [5, 10, 20, 30];
-const TIPOS = ['linea-base', 'calibracion', 'libre', 'color', 'bloques', 'programa', 'interocepcion', 'recuperacion'];
+const TIPOS = ['linea-base', 'calibracion', 'libre', 'color', 'bloques', 'programa', 'interocepcion', 'recuperacion', 'vas'];
 const RETOS = ['calculo', 'frio', 'inmersion'];
 
-const RUTAS = ['inicio', 'sesion', 'fin', 'tendencia', 'comparar', 'ajustes'];
+const RUTAS = ['inicio', 'sesion', 'vas', 'fin', 'tendencia', 'comparar', 'ajustes'];
 const PERSONA_POR_DEFECTO = 'Mauro';
 
 const app = {
@@ -60,6 +62,9 @@ const app = {
   demoActivo: null,
   resultado: null,
   miRitmo: { actual: null, anterior: null },
+  rutaMotor: 'sesion',   // 'vas' mientras corre una Prueba VAS
+  vasLuz: true,
+  vasVolumen: 0.5,
 };
 
 const eleccion = {
@@ -77,7 +82,12 @@ const eleccion = {
   programa: 'calma',
   minutosPrograma: 20,
   estimulos: { ...ESTIMULOS_POR_DEFECTO }, // luz y sonido
+  vasLuz: true,
+  vasVolumen: 50,
 };
+
+const AVISO_LUZ_VAS = 'Si eliges una frecuencia, la luz pulsa entre 3 y 30 veces por segundo. Eso puede provocar convulsiones '
+  + 'en personas con epilepsia fotosensible. No la uses con ellas, pide que mantengan los ojos cerrados y no apuntes la luz a la cara.';
 
 const NOTA_PROGRAMA = {
   calma: 'La frecuencia binaural va de 12 a 7 Hz y vuelve a 10.',
@@ -213,6 +223,10 @@ function pintarEleccion() {
   $('op-bloques').hidden = eleccion.tipo !== 'bloques';
   $('op-interocepcion').hidden = eleccion.tipo !== 'interocepcion';
   $('op-recuperacion').hidden = eleccion.tipo !== 'recuperacion';
+  $('op-vas').hidden = eleccion.tipo !== 'vas';
+  $('op-vas-luz').checked = eleccion.vasLuz;
+  $('op-vas-volumen').value = String(eleccion.vasVolumen);
+  $('op-vas-volumen-valor').textContent = `${eleccion.vasVolumen} %`;
   pintarProgramaYEstimulos();
   $('chip-fondo-oscuro').setAttribute('aria-checked', String(!eleccion.fondo));
   document.querySelectorAll('#op-retos .chip').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.reto === eleccion.reto)));
@@ -404,6 +418,7 @@ function avisoInicio(texto) {
 /** Velo con las advertencias del reto; `alAceptar` se llama solo con «Entiendo, empezar». */
 function pedirAdvertencia(reto, alAceptar) {
   const velo = $('aviso-reto');
+  $('aviso-reto-titulo').textContent = 'Antes de empezar';
   const cont = $('aviso-reto-texto');
   cont.innerHTML = '';
   for (const texto of [ADVERTENCIA_TODOS, ...(ADVERTENCIAS_RETO[reto] || [])]) {
@@ -420,7 +435,7 @@ function pedirAdvertencia(reto, alAceptar) {
 }
 
 function empezar() {
-  if (app.motor) { location.hash = '#sesion'; return; }
+  if (app.motor) { location.hash = `#${app.rutaMotor}`; return; }
   if (!app.demo && !app.banda) {
     avisoInicio('Primero conecta la banda. Para probar sin banda, activa el modo demostración en Ajustes.');
     return;
@@ -431,12 +446,15 @@ function empezar() {
   }
   prepararAudio(); // dentro del toque: así los pitidos suenan después
   if (eleccion.tipo === 'recuperacion') pedirAdvertencia(eleccion.reto, () => lanzarSesion());
-  else lanzarSesion();
+  else if (eleccion.tipo === 'vas') {
+    if (eleccion.vasLuz) pedirAvisos('Antes de empezar', [AVISO_LUZ_VAS], lanzarVas);
+    else lanzarVas();
+  } else lanzarSesion();
 }
 
 /** Chequeo diario: no cambia la sesión elegida abajo. */
 function empezarChequeo() {
-  if (app.motor) { location.hash = '#sesion'; return; }
+  if (app.motor) { location.hash = `#${app.rutaMotor}`; return; }
   if (!app.demo && !app.banda) {
     avisoInicio('Primero conecta la banda. Para probar sin banda, activa el modo demostración en Ajustes.');
     $('ini-aviso').scrollIntoView?.({ block: 'center', behavior: 'smooth' });
@@ -445,8 +463,46 @@ function empezarChequeo() {
   lanzarSesion('chequeo');
 }
 
+/** Prueba VAS: su propio motor y su propia pantalla. */
+function lanzarVas() {
+  if (app.motor) { location.hash = `#${app.rutaMotor}`; return; }
+  if (app.demo && !app.datosDemo) app.datosDemo = crearDatosMemoria();
+  const datos = datosDeSesion(app.demo, app.datos, app.datosDemo);
+  const motor = crearSesionVas({ persona: app.persona, datos, luz: eleccion.vasLuz });
+  app.motor = motor;
+  app.motorDemo = app.demo;
+  app.rutaMotor = 'vas';
+  app.vasLuz = eleccion.vasLuz;
+  app.vasVolumen = eleccion.vasVolumen / 100;
+  app.resultado = null;
+  motor.iniciar();
+  if (!app.motorDemo) app.banda?.modoSesion(true);
+  if (app.motorDemo) {
+    app.demoActivo = iniciarDemo({
+      onLatidos: (pulso, rr) => motor.recibir(pulso, rr),
+      faseActual: () => motor.guia()?.apertura ?? null,
+      estadoActual: () => motor.estadoDemo(),
+    });
+  }
+  motor.fin
+    .then((r) => { app.resultado = { ok: true, ...r, datos, demo: app.motorDemo }; },
+      (e) => { console.error(e); app.resultado = { ok: false, error: e, sesion: motor.sesion, datos, demo: app.motorDemo }; })
+    .finally(() => {
+      app.banda?.modoSesion(false);
+      app.demoActivo?.parar();
+      app.demoActivo = null;
+      app.motor = null;
+      app.rutaMotor = 'sesion';
+      pantallaVas.detener();
+      if (location.hash === '#vas') location.replace('#fin');
+      else location.hash = '#fin';
+    });
+  location.hash = '#vas';
+  history.pushState({ guardia: true }, '', '#vas');
+}
+
 function lanzarSesion(tipoForzado = null) {
-  if (app.motor) { location.hash = '#sesion'; return; }
+  if (app.motor) { location.hash = `#${app.rutaMotor}`; return; }
   if (app.demo && !app.datosDemo) app.datosDemo = crearDatosMemoria();
   const datos = datosDeSesion(app.demo, app.datos, app.datosDemo);
   let motor;
@@ -481,6 +537,7 @@ function lanzarSesion(tipoForzado = null) {
   }
   app.motor = motor;
   app.motorDemo = app.demo;
+  app.rutaMotor = 'sesion';
   // modo luz: pantalla completa del celular (necesita el toque de «Empezar»)
   if (motor.sesion.estimulos && motor.sesion.estimulos.pantalla !== 'normal') {
     try { document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {}); } catch { /* sin pantalla completa */ }
@@ -515,12 +572,32 @@ function lanzarSesion(tipoForzado = null) {
 
 /** Intento de salir de la sesión (atrás o cambio de dirección). Solo termina al confirmar. */
 function intentoSalir() {
-  if (pantallaSesion.confirmando()) {
+  const p = app.rutaMotor === 'vas' ? pantallaVas : pantallaSesion;
+  if (p.confirmando()) {
     app.motor.terminar(true);
     return true;
   }
-  pantallaSesion.pedirConfirmacion();
+  p.pedirConfirmacion();
   return false;
+}
+
+/** Velo de avisos genérico; `alAceptar` se llama solo con «Entiendo, empezar». */
+function pedirAvisos(titulo, textos, alAceptar) {
+  const velo = $('aviso-reto');
+  $('aviso-reto-titulo').textContent = titulo;
+  const cont = $('aviso-reto-texto');
+  cont.innerHTML = '';
+  for (const texto of textos) {
+    const p = document.createElement('p');
+    p.className = 'aviso-texto';
+    p.textContent = texto;
+    cont.appendChild(p);
+  }
+  const cerrar = () => { velo.hidden = true; };
+  $('btn-reto-volver').onclick = cerrar;
+  $('btn-reto-ok').onclick = () => { cerrar(); alAceptar(); };
+  velo.hidden = false;
+  $('btn-reto-ok').focus();
 }
 
 function prepararInicio() {
@@ -529,6 +606,8 @@ function prepararInicio() {
     if (TIPOS.includes(guardada.tipo)) eleccion.tipo = guardada.tipo;
     if (RETOS.includes(guardada.reto)) eleccion.reto = guardada.reto;
     eleccion.guiada = guardada.guiada === true;
+    if (typeof guardada.vasLuz === 'boolean') eleccion.vasLuz = guardada.vasLuz;
+    if (Number.isFinite(guardada.vasVolumen)) eleccion.vasVolumen = Math.max(0, Math.min(100, guardada.vasVolumen));
     if (guardada.fondo?.hex) eleccion.fondo = colorDeHex(guardada.fondo.hex);
     if (guardada.colorGuia?.hex) eleccion.colorGuia = colorDeHex(guardada.colorGuia.hex);
     if ([5, 10, 15].includes(guardada.minutos)) eleccion.minutos = guardada.minutos;
@@ -553,6 +632,9 @@ function prepararInicio() {
   $('op-guiada').addEventListener('change', (e) => { eleccion.guiada = e.target.checked; pintarEleccion(); });
   $('chip-fondo-oscuro').addEventListener('click', () => { eleccion.fondo = null; paletaFondo.poner([]); pintarEleccion(); });
   $('op-adaptativo').addEventListener('change', (e) => { eleccion.adaptativo = e.target.checked; pintarEleccion(); });
+  $('op-vas-luz').addEventListener('change', (e) => { eleccion.vasLuz = e.target.checked; pintarEleccion(); });
+  $('op-vas-volumen').addEventListener('input', (e) => { $('op-vas-volumen-valor').textContent = `${e.target.value} %`; });
+  $('op-vas-volumen').addEventListener('change', (e) => { eleccion.vasVolumen = Number(e.target.value); pintarEleccion(); });
   // programas
   document.querySelectorAll('#op-programas .chip').forEach((b) => b.addEventListener('click', () => { eleccion.programa = b.dataset.programa; pintarEleccion(); }));
   document.querySelectorAll('#op-minutos-libre .chip').forEach((b) => b.addEventListener('click', () => { eleccion.minutosLibre = Number(b.dataset.min); pintarEleccion(); }));
@@ -628,6 +710,10 @@ async function exportarCSV(cual) {
       filas = todo.sesiones.map((s) => filaHistorial(s, s.resumen || resumenSesion(s, latidosPor.get(s.id) || [])));
       columnas = columnasHistorial;
       nombre = 'sesiones';
+    } else if (cual === 'vas') {
+      filas = todo.sesiones.filter((s) => s.tipo === 'vas').flatMap(filasPasadas);
+      columnas = columnasPasadas;
+      nombre = 'pasadas-vas';
     } else if (cual === 'segmentos') {
       filas = todo.segmentos.map((g) => filaSegmento(g, porId.get(g.sesionId)));
       columnas = columnasSegmentos;
@@ -729,6 +815,7 @@ function prepararAjustes() {
   $('btn-csv-historial').addEventListener('click', () => exportarCSV('historial'));
   $('btn-csv-segmentos').addEventListener('click', () => exportarCSV('segmentos'));
   $('btn-csv-latidos').addEventListener('click', () => exportarCSV('latidos'));
+  $('btn-csv-vas').addEventListener('click', () => exportarCSV('vas'));
   $('btn-copia').addEventListener('click', descargarCopia);
   $('aj-cargar').addEventListener('change', cargarCopia);
   $('aj-demo').addEventListener('change', async (e) => {
@@ -743,6 +830,7 @@ function prepararAjustes() {
 let pantallaSesion;
 let pantallaComparar;
 let pantallaTendencia;
+let pantallaVas;
 
 function activarDemoDireccion() {
   app.demoDireccion = true;
@@ -754,19 +842,19 @@ async function mostrar() {
   let ruta = location.hash.replace(/^#/, '');
   if (ruta === 'demo') { activarDemoDireccion(); location.replace('#inicio'); return; }
   if (!RUTAS.includes(ruta)) ruta = 'inicio';
-  if (app.motor && !app.motor.terminada && ruta !== 'sesion') {
+  if (app.motor && !app.motor.terminada && ruta !== app.rutaMotor) {
     // salir con «atrás» o cambiando la dirección pide la misma confirmación que Terminar
     if (!intentoSalir()) {
-      location.replace('#sesion');
-      history.pushState({ guardia: true }, '', '#sesion');
+      location.replace(`#${app.rutaMotor}`);
+      history.pushState({ guardia: true }, '', `#${app.rutaMotor}`);
     }
     return;
   }
-  if (ruta === 'sesion' && !app.motor) { location.replace('#inicio'); return; }
+  if ((ruta === 'sesion' || ruta === 'vas') && (!app.motor || app.rutaMotor !== ruta)) { location.replace('#inicio'); return; }
   if (ruta === 'fin' && !app.resultado) { location.replace('#inicio'); return; }
 
   for (const r of RUTAS) $(`p-${r}`).hidden = r !== ruta;
-  const enSesion = ruta === 'sesion';
+  const enSesion = ruta === 'sesion' || ruta === 'vas';
   document.body.classList.toggle('en-sesion', enSesion);
   $('navegacion').hidden = enSesion;
   document.querySelectorAll('#navegacion a').forEach((a) => {
@@ -779,6 +867,11 @@ async function mostrar() {
   else if (ruta === 'sesion') pantallaSesion.mostrar();
   else if (ruta === 'fin') await pantallaSesion.mostrarFin(app.resultado);
   else if (ruta === 'tendencia') await pantallaTendencia.mostrar();
+  else if (ruta === 'vas') pantallaVas.mostrar();
+  else if (ruta === 'fin') {
+    if (app.resultado?.sesion?.tipo === 'vas') await pantallaVas.mostrarFin(app.resultado);
+    else await pantallaSesion.mostrarFin(app.resultado);
+  }
   else if (ruta === 'comparar') await pantallaComparar.mostrar();
   else if (ruta === 'ajustes') pintarAjustes();
 }
@@ -821,6 +914,7 @@ async function arrancar() {
   pantallaSesion = crearPantallaSesion(app);
   pantallaComparar = crearPantallaComparar(app);
   pantallaTendencia = crearPantallaTendencia(app, datosVista);
+  pantallaVas = crearPantallaVas(app);
   prepararInicio();
   prepararAjustes();
   $('btn-fin-inicio').addEventListener('click', () => { location.hash = '#inicio'; });
@@ -829,14 +923,14 @@ async function arrancar() {
   window.addEventListener('hashchange', () => { mostrar(); });
   window.addEventListener('popstate', () => {
     // atrás desde la entrada de guardia: la dirección sigue en #sesion, no hay hashchange
-    if (!app.motor || app.motor.terminada || location.hash !== '#sesion') return;
-    if (!intentoSalir()) history.pushState({ guardia: true }, '', '#sesion');
+    if (!app.motor || app.motor.terminada || location.hash !== `#${app.rutaMotor}`) return;
+    if (!intentoSalir()) history.pushState({ guardia: true }, '', `#${app.rutaMotor}`);
   });
   const guardarYa = () => { if (app.motor && !app.motor.terminada) app.motor.guardarAhora(); };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') guardarYa(); });
   window.addEventListener('pagehide', guardarYa);
   window.addEventListener('beforeunload', guardarYa);
-  if (!location.hash || location.hash === '#demo' || ['#sesion', '#fin'].includes(location.hash)) {
+  if (!location.hash || location.hash === '#demo' || ['#sesion', '#vas', '#fin'].includes(location.hash)) {
     location.replace('#inicio');
   }
   await mostrar();
