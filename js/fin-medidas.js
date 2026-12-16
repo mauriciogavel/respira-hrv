@@ -1,5 +1,6 @@
 // Piezas HTML de la pantalla Fin (puras, sin DOM): «Más medidas», recuperación e interocepción.
 import { MEDIDA_POR_ID } from './medidas-info.js';
+import { mismoPerfil } from './perfiles.js';
 import { fmtNum, fmtEntero, fmtFecha, esc } from './util.js';
 
 const finito = (x) => typeof x === 'number' && Number.isFinite(x);
@@ -136,7 +137,7 @@ const REFLEJO = { frio: 'Con el frío en la cara', inmersion: 'Al entrar al agua
 /** Últimas 5 sesiones del mismo tipo (y reto) completas, sin la actual. `col(s)` da la celda. */
 function tablaUltimas(sesiones, sesion, cabecera, celda) {
   const previas = (sesiones || [])
-    .filter((s) => s && s.id !== sesion.id && !s.parcial && s.tipo === sesion.tipo && s.persona === sesion.persona
+    .filter((s) => s && s.id !== sesion.id && !s.parcial && s.tipo === sesion.tipo && mismoPerfil(s, sesion)
       && (sesion.tipo !== 'recuperacion' || s.reto === sesion.reto))
     .sort((a, b) => Date.parse(b.fecha) - Date.parse(a.fecha)).slice(0, 5);
   if (!previas.length) return '';

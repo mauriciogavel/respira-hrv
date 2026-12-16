@@ -1,16 +1,24 @@
 // Almacenamiento local en IndexedDB.
-const NOMBRE_BD = 'respira-hrv';
-const VERSION_BD = 1;
-const ALMACENES = ['personas', 'sesiones', 'segmentos', 'latidos', 'ajustes'];
+// Versión 2 (perfiles): cada sesión cuelga de un perfil con identificador (`perfilId`), no del nombre.
+// El nombre de la base NO se cambia nunca: con otro nombre el celular perdería todo lo guardado.
+import { migrarAPerfiles, prepararImportacion } from './perfiles.js';
 
-const CLAVES = { personas: 'nombre', sesiones: 'id', ajustes: 'clave', latidos: 'sesionId', segmentos: 'sesionId' };
+const NOMBRE_BD = 'respira-hrv';
+const VERSION_BD = 2;
+// lo que se exporta y se carga en una copia (el almacén viejo `personas` queda en la base, sin uso)
+const ALMACENES = ['perfiles', 'sesiones', 'segmentos', 'latidos', 'ajustes'];
+const ALMACENES_V1 = ['personas', 'sesiones', 'segmentos', 'latidos', 'ajustes'];
+
+const CLAVES = {
+  perfiles: 'id', personas: 'nombre', sesiones: 'id', ajustes: 'clave', latidos: 'sesionId', segmentos: 'sesionId',
+};
 
 // Valida una copia de respaldo antes de tocar la base. No devuelve nada; lanza Error en español.
 export function validarRespaldo(obj) {
-  if (!obj || typeof obj !== 'object' || obj.version !== 1) {
+  if (!obj || typeof obj !== 'object' || (obj.version !== 1 && obj.version !== 2)) {
     throw new Error('El archivo no es una copia válida (versión no reconocida).');
   }
-  for (const a of ALMACENES) {
+  for (const a of obj.version === 1 ? ALMACENES_V1 : ALMACENES) {
     if (obj[a] === undefined) continue;
     if (!Array.isArray(obj[a])) {
       throw new Error(`El archivo está dañado: «${a}» debería ser una lista.`);
@@ -42,6 +50,7 @@ function abrirBD() {
     const req = indexedDB.open(NOMBRE_BD, VERSION_BD);
     req.onupgradeneeded = (ev) => {
       const bd = req.result;
+      const tx = req.transaction;
       // cada versión nueva agrega aquí sus cambios, sin tocar lo que ya existe
       if (ev.oldVersion < 1) {
         bd.createObjectStore('personas', { keyPath: 'nombre' });
@@ -49,6 +58,11 @@ function abrirBD() {
         bd.createObjectStore('segmentos', { autoIncrement: true }).createIndex('sesionId', 'sesionId');
         bd.createObjectStore('latidos', { autoIncrement: true }).createIndex('sesionId', 'sesionId');
         bd.createObjectStore('ajustes', { keyPath: 'clave' });
+      }
+      if (ev.oldVersion < 2) {
+        bd.createObjectStore('perfiles', { keyPath: 'id' });
+        tx.objectStore('sesiones').createIndex('perfilId', 'perfilId');
+        if (ev.oldVersion >= 1) migrarV1(tx);
       }
     };
     req.onblocked = () => fallo(new Error(
@@ -60,6 +74,33 @@ function abrirBD() {
     };
     req.onerror = () => fallo(req.error);
   });
+}
+
+/**
+ * De la versión 1 a la 2, dentro de la misma transacción de la actualización: si algo falla, la
+ * actualización entera se cancela y la base queda como estaba. Solo agrega: cada sesión gana
+ * `perfilId` y se crean los perfiles y los ritmos por identificador; nada se borra.
+ */
+function migrarV1(tx) {
+  const leer = (almacen) => tx.objectStore(almacen).getAll();
+  const pedidos = { sesiones: leer('sesiones'), personas: leer('personas'), ajustes: leer('ajustes') };
+  let faltan = 3;
+  for (const r of Object.values(pedidos)) {
+    r.onsuccess = () => {
+      if (--faltan) return;
+      try {
+        const m = migrarAPerfiles({
+          sesiones: pedidos.sesiones.result, personas: pedidos.personas.result, ajustes: pedidos.ajustes.result,
+        });
+        for (const p of m.perfiles) tx.objectStore('perfiles').put(p);
+        for (const s of m.sesiones) tx.objectStore('sesiones').put(s);
+        for (const a of m.ajustes) tx.objectStore('ajustes').put(a);
+      } catch (e) {
+        console.error('No se pudo pasar a perfiles', e);
+        tx.abort();
+      }
+    };
+  }
 }
 
 export async function abrirDatos() {
@@ -77,10 +118,18 @@ export async function abrirDatos() {
   const porSesion = (almacen, sesionId) =>
     pedido(bd.transaction(almacen).objectStore(almacen).index('sesionId').getAll(sesionId));
 
+  /** Dentro de `tx`: borra estas sesiones con sus latidos y segmentos. */
+  async function borrarDentro(tx, ids) {
+    const claves = await Promise.all(ids.flatMap((id) => ['latidos', 'segmentos'].map((a) => (
+      pedido(tx.objectStore(a).index('sesionId').getAllKeys(IDBKeyRange.only(id))).then((ks) => [a, ks])))));
+    for (const [a, ks] of claves) for (const k of ks) tx.objectStore(a).delete(k);
+    for (const id of ids) tx.objectStore('sesiones').delete(id);
+  }
+
   return {
     async guardarSesion(s) {
+      if (!s?.perfilId) throw new Error('La sesión no tiene perfil: no se guarda para no mezclar datos.');
       await poner('sesiones', [s]);
-      if (s.persona) await poner('personas', [{ nombre: s.persona }]);
     },
 
     agregarLatidos: (sesionId, lista) =>
@@ -100,25 +149,81 @@ export async function abrirDatos() {
       await fin;
     },
 
-    async listarSesiones(persona) {
+    /** Sesiones de un perfil, de la más nueva a la más vieja. Sin perfil, ninguna (nunca todas). */
+    async listarSesiones(perfilId) {
+      if (!perfilId) return [];
       const r = await pedido(
-        bd.transaction('sesiones').objectStore('sesiones').index('persona').getAll(persona),
+        bd.transaction('sesiones').objectStore('sesiones').index('perfilId').getAll(IDBKeyRange.only(perfilId)),
       );
       return r.sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0));
     },
 
-    /** Todas las sesiones, de todas las personas (para completar las que quedaron en curso). */
+    /** Todas las sesiones, de todos los perfiles (para completar las que quedaron en curso). */
     listarTodas: () => todos('sesiones'),
 
-    /** Nombres de las personas que ya tienen sesiones. */
-    listarPersonas: async () => (await todos('personas')).map((p) => p.nombre),
+    /** Perfiles por nombre. */
+    async listarPerfiles() {
+      return (await todos('perfiles')).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+    },
+
+    /** Guarda un perfil. Si cambió el nombre, también se cambia en sus sesiones (para los CSV). */
+    async guardarPerfil(p) {
+      const tx = bd.transaction(['perfiles', 'sesiones'], 'readwrite');
+      const fin = transaccion(tx);
+      fin.catch(() => {});
+      const st = tx.objectStore('perfiles');
+      const antes = await pedido(st.get(p.id));
+      st.put(p);
+      if (antes && antes.nombre !== p.nombre) {
+        const ss = tx.objectStore('sesiones');
+        const lista = await pedido(ss.index('perfilId').getAll(IDBKeyRange.only(p.id)));
+        for (const s of lista) ss.put({ ...s, persona: p.nombre });
+      }
+      await fin;
+    },
+
+    /** Borra una sesión con sus latidos y segmentos. */
+    async borrarSesion(id) {
+      const tx = bd.transaction(['sesiones', 'latidos', 'segmentos'], 'readwrite');
+      const fin = transaccion(tx);
+      fin.catch(() => {});
+      await borrarDentro(tx, [id]);
+      await fin;
+    },
+
+    /** Pasa una sesión a otro perfil (con su nombre). */
+    async moverSesion(id, perfil) {
+      const tx = bd.transaction('sesiones', 'readwrite');
+      const fin = transaccion(tx);
+      fin.catch(() => {});
+      const st = tx.objectStore('sesiones');
+      const s = await pedido(st.get(id));
+      if (!s) throw new Error('La sesión ya no existe.');
+      st.put({ ...s, perfilId: perfil.id, persona: perfil.nombre });
+      await fin;
+    },
+
+    /** Borra un perfil con todas sus sesiones, latidos, segmentos y su ritmo. */
+    async borrarPerfil(perfilId) {
+      if (!perfilId) throw new Error('Falta el perfil.');
+      const tx = bd.transaction(['perfiles', 'sesiones', 'latidos', 'segmentos', 'ajustes'], 'readwrite');
+      const fin = transaccion(tx);
+      fin.catch(() => {});
+      const ids = await pedido(tx.objectStore('sesiones').index('perfilId').getAllKeys(IDBKeyRange.only(perfilId)));
+      await borrarDentro(tx, ids);
+      tx.objectStore('ajustes').delete(`ritmo:${perfilId}`);
+      tx.objectStore('perfiles').delete(perfilId);
+      await fin;
+      return ids.length;
+    },
 
     latidosDe: (sesionId) => porSesion('latidos', sesionId),
     segmentosDe: (sesionId) => porSesion('segmentos', sesionId),
 
-    async miRitmo(persona) {
+    async miRitmo(perfilId) {
+      if (!perfilId) return { actual: null, anterior: null };
       const reg = await pedido(
-        bd.transaction('ajustes').objectStore('ajustes').get(`ritmo:${persona}`),
+        bd.transaction('ajustes').objectStore('ajustes').get(`ritmo:${perfilId}`),
       );
       const h = reg?.historial || [];
       return {
@@ -127,8 +232,9 @@ export async function abrirDatos() {
       };
     },
 
-    async guardarMiRitmo(persona, ritmo, fecha) {
-      const clave = `ritmo:${persona}`;
+    async guardarMiRitmo(perfilId, ritmo, fecha) {
+      if (!perfilId) throw new Error('Falta el perfil.');
+      const clave = `ritmo:${perfilId}`;
       const tx = bd.transaction('ajustes', 'readwrite');
       const st = tx.objectStore('ajustes');
       const fin = transaccion(tx);
@@ -146,18 +252,26 @@ export async function abrirDatos() {
     guardarAjuste: (clave, valor) => poner('ajustes', [{ clave, valor }]),
 
     async exportarJSON() {
-      const [personas, sesiones, segmentos, latidos, ajustes] = await Promise.all(
+      const [perfiles, sesiones, segmentos, latidos, ajustes] = await Promise.all(
         ALMACENES.map(todos),
       );
       return {
-        version: 1,
+        version: 2,
         exportado: new Date().toISOString(),
-        personas, sesiones, segmentos, latidos, ajustes,
+        perfiles, sesiones, segmentos, latidos, ajustes,
       };
     },
 
-    async importarJSON(obj) {
-      validarRespaldo(obj);
+    /** Carga una copia (con perfiles o de antes). Devuelve {sesiones, perfilesNuevos}. */
+    async importarJSON(original) {
+      validarRespaldo(original);
+      let obj;
+      try {
+        const duenos = new Map((await todos('sesiones')).map((x) => [x.id, x.perfilId]));
+        obj = prepararImportacion(original, await todos('perfiles'), { duenos });
+      } catch (e) {
+        throw new Error('No se pudo importar la copia: ' + (e?.message || e));
+      }
       let tx;
       let fin;
       try {
@@ -202,6 +316,7 @@ export async function abrirDatos() {
         throw abortar(e);
       }
       await fin;
+      return { sesiones: obj.sesiones.length, perfilesNuevos: obj.perfiles.length };
     },
   };
 }

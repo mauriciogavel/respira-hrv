@@ -312,7 +312,7 @@ export function crearPantallaTendencia(app, datosVista) {
   }
 
   async function mostrar() {
-    try { sesiones = (await datosVista().listarSesiones(app.persona)) || []; } catch { sesiones = []; }
+    try { sesiones = (await datosVista().listarSesiones(app.perfil?.id)) || []; } catch { sesiones = []; }
     pintar();
   }
 

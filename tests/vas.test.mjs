@@ -36,7 +36,7 @@ function nuevo(opts = {}) {
   const r = reloj();
   r.inicio = r.ms;
   const datos = crearDatosMemoria();
-  const motor = crearSesionVas({ persona: 'Mauro', datos, ahora: r.ahora, ...opts });
+  const motor = crearSesionVas({ perfilId: 'p-Mauro', persona: 'Mauro', datos, ahora: r.ahora, ...opts });
   motor.iniciar();
   return { r, datos, motor };
 }

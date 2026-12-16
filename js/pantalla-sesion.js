@@ -675,7 +675,7 @@ export function crearPantallaSesion(app) {
     const titulo = tituloFin(s);
     const datos = r.datos || app.datos;
     let previas = [];
-    try { previas = (await datos.listarSesiones(s.persona)) || []; } catch { /* sin historial */ }
+    try { previas = (await datos.listarSesiones(s.perfilId)) || []; } catch { /* sin historial */ }
     const esReto = s.tipo === 'recuperacion' || s.tipo === 'interocepcion';
     const esChequeo = s.tipo === 'chequeo';
     let detalle = NOMBRES_TIPO[s.tipo] || s.tipo;
@@ -760,7 +760,7 @@ export function crearPantallaSesion(app) {
 
   async function htmlLineaBase(s, datos) {
     let base = null;
-    try { base = ultimaLineaBase(await datos.listarSesiones(s.persona), s.id); } catch { /* sin comparación */ }
+    try { base = ultimaLineaBase(await datos.listarSesiones(s.perfilId), s.id); } catch { /* sin comparación */ }
     const esBase = s.tipo === 'linea-base';
     if (!base) {
       return esBase ? '' : '<p class="nota">Aún no tienes línea base. Haz una desde Inicio para comparar.</p>';

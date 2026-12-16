@@ -30,7 +30,7 @@ const tresDecimales = (x) => Math.round(x * 1000) / 1000;
 
 /**
  * Crea una sesión.
- * opts: {tipo, minutos, color, colores, ritmo, adaptativo, persona, datos, ahora, rng, id, fabricaAdaptativo,
+ * opts: {tipo, minutos, color, colores, ritmo, adaptativo, perfilId, persona, datos, ahora, rng, id, fabricaAdaptativo,
  * versionPlan, reto, guiada, programa, estimulos}. Programa: `programa` ('calma' | 'sueno') y `minutos` (10, 20, 30). `ahora()` devuelve milisegundos (reloj de pared). `datos` es el objeto de abrirDatos().
  * `versionPlan` (por defecto 2) solo cambia el plan de bloques; la 1 es el plan anterior.
  * Interocepción: `color` es el fondo (null = oscuro). Recuperación: `reto` ('calculo' | 'frio' | 'inmersion'),
@@ -38,7 +38,7 @@ const tresDecimales = (x) => Math.round(x * 1000) / 1000;
  * duración es Infinity hasta cerrarlos (cerrarAbierto, responderTanda).
  */
 export function crearSesion({
-  tipo, minutos = 5, color = null, colores = null, ritmo = 6, adaptativo = false, persona = '',
+  tipo, minutos = 5, color = null, colores = null, ritmo = 6, adaptativo = false, perfilId = null, persona = '',
   datos, ahora = () => Date.now(), rng = Math.random, id, fabricaAdaptativo = crearAdaptativo,
   versionPlan = VERSION_PLAN, reto = null, guiada = false, programa = null, estimulos = null,
   nivelReto = NIVEL_RETO_POR_DEFECTO,
@@ -58,7 +58,8 @@ export function crearSesion({
 
   const sesion = {
     id: id ?? `${new Date(creada).toISOString()}_${tipo}`,
-    persona,
+    perfilId, // de quién es: las búsquedas van por aquí
+    persona,  // el nombre, para leer los CSV
     fecha: new Date(creada).toISOString(),
     tipo,
     color: tipo === 'color' || tipo === 'interocepcion' ? (color ?? null) : null,
@@ -405,7 +406,7 @@ export function crearSesion({
     await volcar();
     if (porGuardar.length) throw errorGuardado || new Error('No se pudieron guardar los latidos');
 
-    const rmssdBase = await rmssdLineaBase(datos, persona, sesion);
+    const rmssdBase = await rmssdLineaBase(datos, perfilId, sesion);
     const segmentos = medirSegmentos(plan, latidos, tFin, sesion, { rmssdBase });
     if (segmentos.length) await datos.guardarSegmentos(segmentos);
 
@@ -415,8 +416,8 @@ export function crearSesion({
       const { valida, elegido } = decidirCalibracion(resultados, parcial);
       let anterior = null;
       if (valida) {
-        await datos.guardarMiRitmo(persona, elegido, sesion.fecha);
-        anterior = (await datos.miRitmo(persona)).anterior;
+        await datos.guardarMiRitmo(perfilId, elegido, sesion.fecha);
+        anterior = (await datos.miRitmo(perfilId)).anterior;
       }
       const coincide = anterior ? Math.abs(anterior.ritmo - elegido) <= MARGEN_CALIBRACION + 1e-9 : null;
       calibracion = { resultados, elegido, guardado: valida, anterior, coincide, resonanciaFase };
@@ -425,7 +426,7 @@ export function crearSesion({
 
     sesion.resumen = resumenSesion(sesion, latidos, segmentos, { rmssdBase });
     if (vivo) agregarMedidasRetos(sesion, plan, latidos, tFin);
-    if (tipo === 'chequeo') await agregarChequeo(datos, persona, sesion, latidos);
+    if (tipo === 'chequeo') await agregarChequeo(datos, perfilId, sesion, latidos);
     await datos.guardarSesion(sesion);
     return { guardada: true, sesion, segmentos, calibracion };
   }
@@ -537,9 +538,9 @@ function agregarMedidasRetos(sesion, plan, latidos, tFin) {
 }
 
 /** Chequeo diario: medidas y puntajes contra tus chequeos anteriores. Nunca lanza. */
-async function agregarChequeo(datos, persona, sesion, latidos) {
+async function agregarChequeo(datos, perfilId, sesion, latidos) {
   let previas = [];
-  try { if (typeof datos?.listarSesiones === 'function') previas = (await datos.listarSesiones(persona)) || []; } catch { previas = []; }
+  try { if (typeof datos?.listarSesiones === 'function') previas = (await datos.listarSesiones(perfilId)) || []; } catch { previas = []; }
   try {
     sesion.resumen.chequeo = resumenChequeo([...latidos].sort((a, b) => a.t - b.t), sesion, previas);
   } catch (e) {
@@ -548,10 +549,10 @@ async function agregarChequeo(datos, persona, sesion, latidos) {
 }
 
 /** RMSSD de la línea base de las 12 h anteriores, o null (sin listarSesiones o si falla). */
-async function rmssdLineaBase(datos, persona, sesion) {
+async function rmssdLineaBase(datos, perfilId, sesion) {
   try {
     if (typeof datos?.listarSesiones !== 'function') return null;
-    const rmssdBase = lineaBaseDe(await datos.listarSesiones(persona), sesion)?.resumen?.rmssd;
+    const rmssdBase = lineaBaseDe(await datos.listarSesiones(perfilId), sesion)?.resumen?.rmssd;
     return Number.isFinite(rmssdBase) ? rmssdBase : null;
   } catch {
     return null;
@@ -679,7 +680,7 @@ export async function recalcularMetricas(datos) {
       const sesion = { ...s, versionMetricas: VERSION_METRICAS, marcas: Array.isArray(s.marcas) ? s.marcas : undefined };
       const ultimo = latidos.length ? latidos[latidos.length - 1].t : 0;
       const tFin = Number.isFinite(s.duracion_s) ? Math.max(s.duracion_s, ultimo) : ultimo;
-      const rmssdBase = await rmssdLineaBase(datos, s.persona, sesion);
+      const rmssdBase = await rmssdLineaBase(datos, s.perfilId, sesion);
       let segmentos = [];
       try { segmentos = medirSegmentos(reconstruirPlan(s), latidos, tFin, sesion, { rmssdBase }); } catch { segmentos = []; }
       if (!segmentos.length) segmentos = existentes; // plan que no se pudo rehacer: se conservan
@@ -690,7 +691,7 @@ export async function recalcularMetricas(datos) {
       if (s.tipo === 'chequeo') {
         // sin latidos no se puede rehacer: se conservan los puntajes que tenía
         sesion.resumen.chequeo = latidos.length
-          ? resumenChequeo(latidos, sesion, await datos.listarSesiones?.(s.persona) ?? [])
+          ? resumenChequeo(latidos, sesion, await datos.listarSesiones?.(s.perfilId) ?? [])
           : (s.resumen?.chequeo ?? null);
       }
       await datos.guardarSesion(sesion);

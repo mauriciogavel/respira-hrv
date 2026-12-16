@@ -16,6 +16,7 @@ import { prepararAudio } from './sonido.js';
 import { $, fmtNum, fmtFecha, esc, FRIO_COMO } from './util.js';
 import { crearSesionVas, filasPasadas, columnasPasadas } from './vas.js';
 import { crearPantallaVas } from './pantalla-vas.js';
+import { crearPantallaPerfiles, inicial } from './pantalla-perfiles.js';
 import {
   PROGRAMAS, MINUTOS_PROGRAMA, SOLFEGGIO, ESTIMULOS_POR_DEFECTO, normalizarEstimulos,
   estimulosDeSesion, bandaHz,
@@ -43,12 +44,16 @@ const MINUTOS_LIBRE = [5, 10, 20, 30];
 const TIPOS = ['linea-base', 'calibracion', 'libre', 'color', 'bloques', 'programa', 'interocepcion', 'recuperacion', 'vas'];
 const RETOS = ['calculo', 'frio', 'inmersion'];
 
-const RUTAS = ['inicio', 'sesion', 'vas', 'fin', 'tendencia', 'comparar', 'ajustes'];
-const PERSONA_POR_DEFECTO = 'Mauro';
+const RUTAS = ['inicio', 'sesion', 'vas', 'fin', 'tendencia', 'comparar', 'ajustes', 'perfiles', 'perfil'];
+// Perfil de mentira para probar la demostración sin haber creado uno: nada suyo se guarda.
+const PERFIL_DEMO = { id: 'demo', nombre: 'Demostración' };
+// Si la app estuvo cerrada más que esto y hay varios perfiles, al abrirla pregunta quién la va a usar.
+const PREGUNTAR_QUIEN_TRAS_MS = 2 * 3600e3;
 
 const app = {
   datos: null,
-  persona: PERSONA_POR_DEFECTO,
+  perfil: null, // {id, nombre, …}: de quién son las sesiones que se miden ahora
+  get persona() { return this.perfil?.nombre ?? ''; },
   demoDireccion: false,
   demoAjuste: false,
   get demo() { return this.demoDireccion || this.demoAjuste; },
@@ -311,7 +316,7 @@ function pintarBanda() {
 }
 
 async function cargarMiRitmo() {
-  try { app.miRitmo = await app.datos.miRitmo(app.persona); } catch { app.miRitmo = { actual: null, anterior: null }; }
+  try { app.miRitmo = await app.datos.miRitmo(app.perfil?.id); } catch { app.miRitmo = { actual: null, anterior: null }; }
   const a = app.miRitmo.actual;
   if (a) {
     $('ini-ritmo').textContent = `${fmtNum(a.ritmo)} /min`;
@@ -333,7 +338,7 @@ function datosVista() {
 
 async function pintarChequeoHoy() {
   let sesiones = [];
-  try { sesiones = (await datosVista().listarSesiones(app.persona)) || []; } catch { /* sin historial */ }
+  try { sesiones = (await datosVista().listarSesiones(app.perfil?.id)) || []; } catch { /* sin historial */ }
   const hoyDia = diaDe(new Date().toISOString());
   const dias = chequeosPorDia(sesiones);
   const deHoy = dias.find((s) => diaDe(s.fecha) === hoyDia && s.resumen.chequeo.puntajes);
@@ -350,8 +355,16 @@ async function pintarChequeoHoy() {
   }
 }
 
-async function pintarInicio() {
+function pintarPerfil() {
   $('ini-persona').textContent = app.persona;
+  $('ini-inicial').textContent = inicial(app.persona);
+  const g = $('ini-guarda-en');
+  if (app.demo) g.textContent = 'Demostración: nada se guarda.';
+  else g.innerHTML = `Se guarda en el perfil de <strong>${esc(app.persona)}</strong>`;
+}
+
+async function pintarInicio() {
+  pintarPerfil();
   pintarBanda();
   pintarEleccion();
   await Promise.all([cargarMiRitmo(), pintarChequeoHoy()]);
@@ -434,8 +447,16 @@ function pedirAdvertencia(reto, alAceptar) {
   $('btn-reto-ok').focus();
 }
 
+/** Sin perfil no se mide nada: así ninguna sesión queda sin dueño ni en el perfil de otro. */
+function hayPerfil() {
+  if (app.perfil) return true;
+  location.hash = '#perfiles';
+  return false;
+}
+
 function empezar() {
   if (app.motor) { location.hash = `#${app.rutaMotor}`; return; }
+  if (!hayPerfil()) return;
   if (!app.demo && !app.banda) {
     avisoInicio('Primero conecta la banda. Para probar sin banda, activa el modo demostración en Ajustes.');
     return;
@@ -455,6 +476,7 @@ function empezar() {
 /** Chequeo diario: no cambia la sesión elegida abajo. */
 function empezarChequeo() {
   if (app.motor) { location.hash = `#${app.rutaMotor}`; return; }
+  if (!hayPerfil()) return;
   if (!app.demo && !app.banda) {
     avisoInicio('Primero conecta la banda. Para probar sin banda, activa el modo demostración en Ajustes.');
     $('ini-aviso').scrollIntoView?.({ block: 'center', behavior: 'smooth' });
@@ -468,7 +490,7 @@ function lanzarVas() {
   if (app.motor) { location.hash = `#${app.rutaMotor}`; return; }
   if (app.demo && !app.datosDemo) app.datosDemo = crearDatosMemoria();
   const datos = datosDeSesion(app.demo, app.datos, app.datosDemo);
-  const motor = crearSesionVas({ persona: app.persona, datos, luz: eleccion.vasLuz });
+  const motor = crearSesionVas({ perfilId: app.perfil.id, persona: app.persona, datos, luz: eleccion.vasLuz });
   app.motor = motor;
   app.motorDemo = app.demo;
   app.rutaMotor = 'vas';
@@ -511,6 +533,7 @@ function lanzarSesion(tipoForzado = null) {
       tipo: 'chequeo',
       minutos: DURACION_CHEQUEO_S / 60,
       ritmo: ritmoSesion(),
+      perfilId: app.perfil.id,
       persona: app.persona,
       datos,
     }) : crearSesion({
@@ -527,6 +550,7 @@ function lanzarSesion(tipoForzado = null) {
       guiada: eleccion.tipo === 'recuperacion' && eleccion.guiada,
       ritmo: ritmoSesion(),
       adaptativo: eleccion.tipo === 'color' && eleccion.adaptativo,
+      perfilId: app.perfil.id,
       persona: app.persona,
       datos,
     });
@@ -749,69 +773,99 @@ async function descargarCopia() {
   }
 }
 
+/** Mensaje de la copia: en Ajustes y, si se cargó desde la ficha de un perfil nuevo, también ahí. */
+function avisoCopia(texto) {
+  mensaje('aj-copia-msg', texto);
+  if (!$('p-perfil').hidden) $('pe-msg').textContent = texto;
+}
+
 async function cargarCopia(ev) {
   const archivo = ev.target.files?.[0];
   ev.target.value = '';
   if (!archivo) return;
-  mensaje('aj-copia-msg', 'Cargando…');
+  avisoCopia('Cargando…');
   let obj;
   try {
     obj = JSON.parse(await archivo.text());
   } catch {
-    mensaje('aj-copia-msg', 'No se puede leer el archivo: no es una copia de esta app.');
+    avisoCopia('No se puede leer el archivo: no es una copia de esta app.');
     return;
   }
   try {
-    await app.datos.importarJSON(obj);
+    const r = await app.datos.importarJSON(obj);
     recalcularMetricas(app.datos).catch((e) => console.error('No se pudieron recalcular las sesiones', e));
-    const n = Array.isArray(obj.sesiones) ? obj.sesiones.length : 0;
-    mensaje('aj-copia-msg', `Copia cargada: ${n} ${n === 1 ? 'sesión' : 'sesiones'}.`);
-    app.persona = (await app.datos.leerAjuste('persona', null)) || app.persona;
-    $('aj-persona').value = app.persona;
+    const n = r.sesiones;
+    const extra = r.perfilesNuevos === 1 ? ' Se creó 1 perfil nuevo.'
+      : r.perfilesNuevos > 1 ? ` Se crearon ${r.perfilesNuevos} perfiles nuevos.` : '';
+    avisoCopia(`Copia cargada: ${n} ${n === 1 ? 'sesión' : 'sesiones'}.${extra}`);
+    if (!app.perfil) {
+      // celular nuevo: con la copia ya hay perfiles para elegir
+      const ruta = await elegirPerfilInicial(false);
+      location.hash = app.perfil ? '#inicio' : ruta === '#perfiles' ? '#perfiles/quien' : (ruta || '#inicio');
+      return;
+    }
     await cargarMiRitmo();
+    pintarAjustes();
   } catch (e) {
-    mensaje('aj-copia-msg', e?.message || 'No se pudo cargar la copia.');
+    avisoCopia(e?.message || 'No se pudo cargar la copia.');
   }
 }
 
-async function guardarPersona() {
-  const nombre = $('aj-persona').value.trim().replace(/\s+/g, ' ');
-  if (!nombre) { mensaje('aj-persona-msg', 'Escribe un nombre.'); return; }
-  try {
-    await app.datos.guardarAjuste('persona', nombre);
-    app.persona = nombre;
-    mensaje('aj-persona-msg', 'Guardado.');
-    await cargarMiRitmo();
-  } catch {
-    mensaje('aj-persona-msg', 'No se pudo guardar.');
+// ---------------------------------------------------------------- perfiles
+
+/** Pone `p` como perfil en uso (y lo recuerda para la próxima vez). */
+async function activarPerfil(p) {
+  app.perfil = p;
+  if (p && p !== PERFIL_DEMO) {
+    try { await app.datos.guardarAjuste('perfil-activo', p.id); } catch { /* ignorar */ }
   }
+  marcarUso();
+  await cargarMiRitmo();
 }
 
-async function pintarPersonas() {
-  let nombres = [];
-  try { nombres = await app.datos.listarPersonas(); } catch { /* sin lista */ }
-  const lista = $('aj-personas');
-  lista.innerHTML = '';
-  for (const n of [...new Set([app.persona, ...nombres])].sort((a, b) => a.localeCompare(b, 'es'))) {
-    const o = document.createElement('option');
-    o.value = n;
-    lista.appendChild(o);
+function marcarUso() { guardarLocal('ultimo-uso', Date.now()); }
+
+/**
+ * Al abrir la app: el perfil que estaba en uso. Devuelve la ruta a la que hay que ir si hace falta
+ * elegir o crear uno ('#perfil/nuevo' o '#perfiles'), o null.
+ * `preguntar`: con varios perfiles y la app cerrada hace rato, pregunta quién la va a usar.
+ */
+async function elegirPerfilInicial(preguntar = true) {
+  let perfiles = [];
+  try { perfiles = await app.datos.listarPerfiles(); } catch (e) { console.error(e); }
+  const idActivo = await app.datos.leerAjuste('perfil-activo', null);
+  const activo = perfiles.find((p) => p.id === idActivo) || (perfiles.length === 1 ? perfiles[0] : null);
+  app.perfil = activo || null;
+  if (activo && activo.id !== idActivo) await app.datos.guardarAjuste('perfil-activo', activo.id);
+  if (!perfiles.length) {
+    if (app.demo) { app.perfil = PERFIL_DEMO; return null; }
+    return '#perfil/nuevo';
   }
+  if (!activo) return '#perfiles';
+  const ultimo = leerLocal('ultimo-uso');
+  if (preguntar && perfiles.length > 1 && Number.isFinite(ultimo) && Date.now() - ultimo > PREGUNTAR_QUIEN_TRAS_MS) {
+    return '#perfiles/quien';
+  }
+  return null;
+}
+
+/** Se borró el perfil en uso: si quedan otros, se elige; si no, se crea uno. */
+async function alBorrarPerfilActivo() {
+  app.perfil = null;
+  try { await app.datos.guardarAjuste('perfil-activo', null); } catch { /* ignorar */ }
+  const ruta = await elegirPerfilInicial(false);
+  location.hash = ruta === '#perfiles' ? '#perfiles/quien' : ruta || '#inicio';
 }
 
 function pintarAjustes() {
   pintarEleccion();
-  pintarPersonas();
-  $('aj-persona').value = app.persona;
-  mensaje('aj-persona-msg', '');
+  $('aj-perfil').textContent = app.persona || 'Ninguno';
   $('aj-demo').checked = app.demo;
   $('aj-demo').disabled = app.demoDireccion;
   $('aj-demo-nota').textContent = app.demoDireccion ? 'Activado desde la dirección (#demo).' : '';
 }
 
 function prepararAjustes() {
-  $('btn-persona').addEventListener('click', guardarPersona);
-  $('aj-persona').addEventListener('keydown', (e) => { if (e.key === 'Enter') guardarPersona(); });
   $('btn-csv-historial').addEventListener('click', () => exportarCSV('historial'));
   $('btn-csv-segmentos').addEventListener('click', () => exportarCSV('segmentos'));
   $('btn-csv-latidos').addEventListener('click', () => exportarCSV('latidos'));
@@ -820,6 +874,8 @@ function prepararAjustes() {
   $('aj-cargar').addEventListener('change', cargarCopia);
   $('aj-demo').addEventListener('change', async (e) => {
     app.demoAjuste = e.target.checked;
+    if (app.demo && !app.perfil) app.perfil = PERFIL_DEMO;
+    if (!app.demo && app.perfil === PERFIL_DEMO) app.perfil = null;
     pintarBanda();
     try { await app.datos.guardarAjuste('demo', app.demoAjuste); } catch { /* ignorar */ }
   });
@@ -831,6 +887,7 @@ let pantallaSesion;
 let pantallaComparar;
 let pantallaTendencia;
 let pantallaVas;
+let pantallaPerfiles;
 
 function activarDemoDireccion() {
   app.demoDireccion = true;
@@ -839,7 +896,10 @@ function activarDemoDireccion() {
 }
 
 async function mostrar() {
-  let ruta = location.hash.replace(/^#/, '');
+  // «#perfil/<id>» y «#perfiles/quien» llevan un dato después de la barra
+  const [base, ...resto] = location.hash.replace(/^#/, '').split('/');
+  let ruta = base;
+  const param = decodeURIComponent(resto.join('/'));
   if (ruta === 'demo') { activarDemoDireccion(); location.replace('#inicio'); return; }
   if (!RUTAS.includes(ruta)) ruta = 'inicio';
   if (app.motor && !app.motor.terminada && ruta !== app.rutaMotor) {
@@ -852,11 +912,16 @@ async function mostrar() {
   }
   if ((ruta === 'sesion' || ruta === 'vas') && (!app.motor || app.rutaMotor !== ruta)) { location.replace('#inicio'); return; }
   if (ruta === 'fin' && !app.resultado) { location.replace('#inicio'); return; }
+  // sin ningún perfil (primera vez), lo único que se puede hacer es crear uno
+  if (!app.perfil && !['perfil', 'perfiles'].includes(ruta) && !app.motor) {
+    const destino = await elegirPerfilInicial(false); // en demostración sin perfiles pone el de mentira
+    if (!app.perfil) { location.replace(destino || '#perfiles'); return; }
+  }
 
   for (const r of RUTAS) $(`p-${r}`).hidden = r !== ruta;
   const enSesion = ruta === 'sesion' || ruta === 'vas';
   document.body.classList.toggle('en-sesion', enSesion);
-  $('navegacion').hidden = enSesion;
+  $('navegacion').hidden = enSesion || !app.perfil;
   document.querySelectorAll('#navegacion a').forEach((a) => {
     if (a.dataset.ruta === ruta) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
@@ -874,6 +939,8 @@ async function mostrar() {
   }
   else if (ruta === 'comparar') await pantallaComparar.mostrar();
   else if (ruta === 'ajustes') pintarAjustes();
+  else if (ruta === 'perfiles') await pantallaPerfiles.mostrarLista(param === 'quien' ? 'quien' : null);
+  else if (ruta === 'perfil') await pantallaPerfiles.mostrarFicha(param || 'nuevo');
 }
 
 // ---------------------------------------------------------------- arranque
@@ -889,14 +956,15 @@ function mostrarAvisoInicial() {
 }
 
 async function arrancar() {
+  let rutaPerfil = null;
   document.querySelectorAll('.aviso-texto').forEach((p) => { p.textContent = AVISO; });
   if (location.hash === '#demo') activarDemoDireccion();
   try { if (sessionStorage.getItem('demo-direccion') === '1') app.demoDireccion = true; } catch { /* ignorar */ }
 
   try {
     app.datos = await abrirDatos();
-    app.persona = (await app.datos.leerAjuste('persona', null)) || PERSONA_POR_DEFECTO;
     app.demoAjuste = !!(await app.datos.leerAjuste('demo', false));
+    rutaPerfil = await elegirPerfilInicial(true);
     try {
       const n = await reconciliarAbandonadas(app.datos);
       if (n) console.info(`Se completaron ${n} sesiones que quedaron sin terminar.`);
@@ -915,6 +983,7 @@ async function arrancar() {
   pantallaComparar = crearPantallaComparar(app);
   pantallaTendencia = crearPantallaTendencia(app, datosVista);
   pantallaVas = crearPantallaVas(app);
+  pantallaPerfiles = crearPantallaPerfiles(app, { activar: activarPerfil, alBorrarActivo: alBorrarPerfilActivo });
   prepararInicio();
   prepararAjustes();
   $('btn-fin-inicio').addEventListener('click', () => { location.hash = '#inicio'; });
@@ -927,12 +996,16 @@ async function arrancar() {
     if (!intentoSalir()) history.pushState({ guardia: true }, '', `#${app.rutaMotor}`);
   });
   const guardarYa = () => { if (app.motor && !app.motor.terminada) app.motor.guardarAhora(); };
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') guardarYa(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { guardarYa(); if (app.perfil) marcarUso(); }
+  });
   window.addEventListener('pagehide', guardarYa);
   window.addEventListener('beforeunload', guardarYa);
-  if (!location.hash || location.hash === '#demo' || ['#sesion', '#vas', '#fin'].includes(location.hash)) {
+  if (rutaPerfil) location.replace(rutaPerfil);
+  else if (!location.hash || location.hash === '#demo' || ['#sesion', '#vas', '#fin'].includes(location.hash)) {
     location.replace('#inicio');
   }
+  if (app.perfil) marcarUso();
   await mostrar();
 
   if ('serviceWorker' in navigator) {

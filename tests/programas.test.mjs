@@ -111,7 +111,7 @@ test('sesión de programa: guarda programa y luz y sonido, un segmento medido po
   const datos = crearDatosMemoria();
   let ms = 1_700_000_000_000;
   const estimulos = estimulosDeSesion('programa', { pantalla: 'completa', binaural: true });
-  const s = crearSesion({ tipo: 'programa', programa: 'calma', minutos: 10, ritmo: 6, persona: 'M', datos,
+  const s = crearSesion({ tipo: 'programa', programa: 'calma', minutos: 10, ritmo: 6, perfilId: 'p-M', persona: 'M', datos,
     ahora: () => ms, estimulos });
   assert.equal(s.sesion.programa, 'calma');
   assert.equal(s.sesion.ritmo, 6);

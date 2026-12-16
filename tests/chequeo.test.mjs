@@ -25,7 +25,7 @@ function latidosReposo({ base = 850, amp = 40, segundos = 120, ruido = 0, descar
 }
 
 const chequeo = (id, fecha, medidas, extra = {}) => ({
-  id, fecha, tipo: 'chequeo', persona: 'M', parcial: false,
+  id, fecha, tipo: 'chequeo', perfilId: 'p-M', persona: 'M', parcial: false,
   resumen: { chequeo: { medidas, puntajes: { estres: 50, energia: 50, recuperacion: 50 }, referencia: { personal: false, dias: 0 } } },
   ...extra,
 });
@@ -141,7 +141,7 @@ test('plan: un segmento de 2 min, medido y sin guía', () => {
 test('sesión de chequeo completa: guarda puntajes y la fila del CSV los trae', async () => {
   const datos = crearDatosMemoria();
   const r = { ms: Date.parse('2026-12-10T13:00:00Z') };
-  const s = crearSesion({ tipo: 'chequeo', minutos: 2, persona: 'M', datos, ahora: () => r.ms });
+  const s = crearSesion({ tipo: 'chequeo', minutos: 2, perfilId: 'p-M', persona: 'M', datos, ahora: () => r.ms });
   for (const l of latidosReposo({ segundos: 125 })) {
     r.ms += l.rr;
     s.recibir(l.pulso, [l.rr]);
@@ -156,14 +156,14 @@ test('sesión de chequeo completa: guarda puntajes y la fila del CSV los trae', 
   const fila = filaHistorial(fin.sesion, fin.sesion.resumen);
   assert.equal(fila.estres, c.puntajes.estres);
   assert.equal(fila.modo, 'chequeo');
-  const guardadas = await datos.listarSesiones('M');
+  const guardadas = await datos.listarSesiones('p-M');
   assert.ok(guardadas[0].resumen.chequeo.puntajes);
 });
 
 test('sesión de chequeo terminada antes: sin puntajes', async () => {
   const datos = crearDatosMemoria();
   const r = { ms: 1_700_000_000_000 };
-  const s = crearSesion({ tipo: 'chequeo', minutos: 2, persona: 'M', datos, ahora: () => r.ms });
+  const s = crearSesion({ tipo: 'chequeo', minutos: 2, perfilId: 'p-M', persona: 'M', datos, ahora: () => r.ms });
   for (const l of latidosReposo({ segundos: 60 })) { r.ms += l.rr; s.recibir(l.pulso, [l.rr]); s.tic(); }
   const fin = await s.terminar(true);
   assert.equal(fin.sesion.resumen.chequeo.puntajes, null);
@@ -205,14 +205,14 @@ test('recalcular sesiones viejas no borra los puntajes del chequeo', async () =>
   s.minutosPlan = 2;
   await datos.guardarSesion(s);                       // sin versionMetricas: se recalcula
   assert.equal(await recalcularMetricas(datos), 1);
-  const [g] = await datos.listarSesiones('M');
+  const [g] = await datos.listarSesiones('p-M');
   assert.deepEqual(g.resumen.chequeo.puntajes, { estres: 50, energia: 50, recuperacion: 50 });
   // con latidos guardados, se vuelven a calcular
   const s2 = { ...chequeo('w', '2026-12-11T08:00:00', med()), minutosPlan: 2 };
   await datos.guardarSesion(s2);
   await datos.agregarLatidos('w', latidosReposo());
   await recalcularMetricas(datos);
-  const w = (await datos.listarSesiones('M')).find((x) => x.id === 'w');
+  const w = (await datos.listarSesiones('p-M')).find((x) => x.id === 'w');
   assert.ok(w.resumen.chequeo.medidas.latidos > 100);
 });
 

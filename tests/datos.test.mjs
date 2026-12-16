@@ -12,7 +12,9 @@ test('validarRespaldo: acepta copia válida y parcial', () => {
 
 test('validarRespaldo: rechaza versión, listas y registros sin clave', () => {
   assert.throws(() => validarRespaldo(null), /no es una copia válida/);
-  assert.throws(() => validarRespaldo({ version: 2 }), /no es una copia válida/);
+  assert.throws(() => validarRespaldo({ version: 3 }), /no es una copia válida/);
+  assert.equal(validarRespaldo({ version: 2, perfiles: [{ id: 'p1', nombre: 'Ana' }] }), undefined);
+  assert.throws(() => validarRespaldo({ version: 2, perfiles: [{ nombre: 'Ana' }] }), /«perfiles».*«id»/);
   assert.throws(() => validarRespaldo({ version: 1, sesiones: {} }), /lista/);
   assert.throws(() => validarRespaldo({ ...ok, sesiones: [{ persona: 'x' }] }), /«sesiones».*«id»/);
   assert.throws(() => validarRespaldo({ ...ok, latidos: [{ rr: 1 }] }), /«latidos».*«sesionId»/);

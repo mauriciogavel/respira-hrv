@@ -25,7 +25,10 @@
     <!-- Inicio -->
     <section id="p-inicio" class="pantalla" hidden>
       <div class="fila-banda">
-        <p class="saludo">Hola, <strong id="ini-persona">Mauro</strong></p>
+        <a id="ini-perfil" class="chip-perfil" href="#perfiles" aria-label="Perfil en uso. Toca para cambiar">
+          <span id="ini-inicial" class="avatar" aria-hidden="true"></span>
+          <span class="chip-perfil-texto"><span id="ini-persona" class="chip-perfil-nombre"></span><span class="chip-perfil-sub">Cambiar</span></span>
+        </a>
         <div class="pildora-banda">
           <span id="ini-banda-punto" class="punto-estado" aria-hidden="true"></span>
           <span id="ini-banda" class="estado-banda">Sin conectar</span>
@@ -163,6 +166,7 @@
       </div>
 
       <p id="ini-aviso" class="aviso-suave" hidden></p>
+      <p id="ini-guarda-en" class="nota centro guarda-en"></p>
       <button id="btn-empezar" class="boton principal" type="button">Empezar</button>
     </section>
 
@@ -315,6 +319,51 @@
     </section>
 
     <!-- Ajustes -->
+    <!-- Perfiles -->
+    <section id="p-perfiles" class="pantalla" hidden>
+      <h2 id="pf-titulo" class="titulo-seccion">Perfiles</h2>
+      <p id="pf-intro" class="nota"></p>
+      <input id="pf-buscar" class="campo" type="search" placeholder="Buscar por nombre" aria-label="Buscar por nombre" autocomplete="off" hidden>
+      <div id="pf-lista" class="lista-perfiles"></div>
+      <a class="boton secundario" href="#perfil/nuevo">Nuevo perfil</a>
+    </section>
+
+    <!-- Un perfil -->
+    <section id="p-perfil" class="pantalla" hidden>
+      <a id="pe-volver" class="enlace" href="#perfiles">‹ Perfiles</a>
+      <h2 id="pe-titulo" class="titulo-seccion">Nuevo perfil</h2>
+      <p id="pe-intro" class="nota"></p>
+      <p id="pe-en-uso" class="nota" hidden><span class="insignia">En uso</span> Lo que midas ahora se guarda en este perfil.</p>
+      <div class="tarjeta formulario">
+        <label class="rotulo" for="pe-nombre">Nombre</label>
+        <input id="pe-nombre" class="campo" type="text" autocomplete="off" required>
+        <label class="rotulo" for="pe-nacimiento">Fecha de nacimiento <span class="opcional">(opcional)</span></label>
+        <div class="fila-campo">
+          <input id="pe-nacimiento" class="campo" type="date" min="1900-01-01">
+          <span id="pe-edad" class="nota"></span>
+        </div>
+        <label class="rotulo" for="pe-genero">Género <span class="opcional">(opcional)</span></label>
+        <select id="pe-genero" class="campo"></select>
+        <label class="rotulo" for="pe-notas">Observaciones <span class="opcional">(opcional)</span></label>
+        <textarea id="pe-notas" class="campo" rows="3"></textarea>
+        <p id="pe-msg" class="nota" role="status"></p>
+        <div class="botones">
+          <button id="btn-pe-guardar" class="boton principal" type="button">Guardar</button>
+          <button id="btn-pe-usar" class="boton secundario" type="button" hidden>Usar este perfil</button>
+        </div>
+      </div>
+      <button id="btn-pe-copia" class="boton secundario" type="button" hidden>Ya tengo una copia de seguridad</button>
+      <div id="pe-sesiones-caja" hidden>
+        <h3 id="pe-sesiones-titulo" class="rotulo-seccion">Sesiones</h3>
+        <div id="pe-sesiones" class="lista-sesiones"></div>
+      </div>
+      <div id="pe-borrar-caja" class="tarjeta" hidden>
+        <div class="rotulo">Borrar perfil</div>
+        <p id="pe-borrar-nota" class="nota"></p>
+        <button id="btn-pe-borrar" class="boton peligro" type="button">Borrar perfil</button>
+      </div>
+    </section>
+
     <section id="p-ajustes" class="pantalla" hidden>
       <h2 class="titulo-seccion">Ajustes</h2>
 
@@ -387,14 +436,14 @@
       <h3 class="rotulo-seccion">Cuenta y datos</h3>
 
       <div class="tarjeta">
-        <label class="rotulo" for="aj-persona">Nombre</label>
         <div class="fila-tarjeta">
-          <input id="aj-persona" class="campo" type="text" autocomplete="off" maxlength="40" list="aj-personas">
-          <button id="btn-persona" class="boton secundario" type="button">Guardar</button>
+          <div>
+            <div class="rotulo">Perfil en uso</div>
+            <div id="aj-perfil" class="valor-medio"></div>
+          </div>
+          <a class="boton secundario chico" href="#perfiles">Perfiles</a>
         </div>
-        <datalist id="aj-personas"></datalist>
-        <p class="nota">Cada nombre tiene su propio historial y su ritmo.</p>
-        <p id="aj-persona-msg" class="nota"></p>
+        <p class="nota">Cada perfil tiene sus propias sesiones, su ritmo y su tendencia. Los datos viven solo en este celular.</p>
       </div>
 
       <div class="tarjeta">
@@ -416,7 +465,7 @@
             <input id="aj-cargar" type="file" accept="application/json,.json">
           </label>
         </div>
-        <p class="nota">Las sesiones se suman; el historial de tu ritmo se reemplaza por el de la copia.</p>
+        <p class="nota">La copia trae todos los perfiles. Al cargarla, las sesiones se suman y el ritmo de cada perfil se reemplaza por el de la copia. Una copia de antes de los perfiles reparte cada nombre en el perfil que se llama igual, o crea uno nuevo.</p>
         <p id="aj-copia-msg" class="nota"></p>
       </div>
 
@@ -461,6 +510,18 @@
       <div class="botones">
         <button id="btn-reto-volver" class="boton secundario" type="button">Volver</button>
         <button id="btn-reto-ok" class="boton principal" type="button">Entiendo, empezar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="dialogo-confirmar" class="velo" hidden>
+    <div class="dialogo" role="dialog" aria-modal="true" aria-labelledby="dc-titulo">
+      <h2 id="dc-titulo"></h2>
+      <p id="dc-texto" class="aviso-texto"></p>
+      <select id="dc-opciones" class="campo" aria-label="Perfil" hidden></select>
+      <div class="botones">
+        <button id="dc-cancelar" class="boton secundario" type="button">Cancelar</button>
+        <button id="dc-aceptar" class="boton principal" type="button"></button>
       </div>
     </div>
   </div>

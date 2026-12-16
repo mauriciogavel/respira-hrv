@@ -37,7 +37,7 @@ export function crearPantallaComparar(app) {
   async function mostrar() {
     $('cmp-lista').innerHTML = '<p class="vacio">Cargando…</p>';
     try {
-      const sesiones = await app.datos.listarSesiones(app.persona);
+      const sesiones = await app.datos.listarSesiones(app.perfil?.id);
       const bloques = sesiones.filter((s) => s.tipo === 'bloques');
       const segmentos = (await Promise.all(bloques.map((s) => app.datos.segmentosDe(s.id)))).flat();
       datosCargados = { sesiones, segmentos };

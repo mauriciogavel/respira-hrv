@@ -9,12 +9,18 @@ export function crearDatosMemoria() {
   const latidos = [];
   const segmentos = [];
   const ajustes = new Map();
-  const personas = new Set();
+
+  const borrarDeSesion = (id) => {
+    for (const lista of [latidos, segmentos]) {
+      for (let i = lista.length - 1; i >= 0; i--) if (lista[i].sesionId === id) lista.splice(i, 1);
+    }
+    sesiones.delete(id);
+  };
 
   return {
     async guardarSesion(s) {
+      if (!s?.perfilId) throw new Error('La sesión no tiene perfil: no se guarda para no mezclar datos.');
       sesiones.set(s.id, copia(s));
-      if (s.persona) personas.add(s.persona);
     },
     async agregarLatidos(sesionId, lista) {
       for (const l of lista) latidos.push({ ...copia(l), sesionId });
@@ -24,22 +30,28 @@ export function crearDatosMemoria() {
       for (let i = segmentos.length - 1; i >= 0; i--) if (segmentos[i].sesionId === sesionId) segmentos.splice(i, 1);
       segmentos.push(...copia(lista));
     },
-    async listarSesiones(persona) {
-      return [...sesiones.values()].filter((s) => s.persona === persona).map(copia).sort(masNuevaPrimero);
+    async listarSesiones(perfilId) {
+      if (!perfilId) return [];
+      return [...sesiones.values()].filter((s) => s.perfilId === perfilId).map(copia).sort(masNuevaPrimero);
     },
     async listarTodas() { return [...sesiones.values()].map(copia); },
-    async listarPersonas() { return [...personas]; },
+    async borrarSesion(id) { borrarDeSesion(id); },
+    async moverSesion(id, perfil) {
+      const s = sesiones.get(id);
+      if (!s) throw new Error('La sesión ya no existe.');
+      sesiones.set(id, { ...s, perfilId: perfil.id, persona: perfil.nombre });
+    },
     async latidosDe(sesionId) { return latidos.filter((l) => l.sesionId === sesionId).map(copia); },
     async segmentosDe(sesionId) { return segmentos.filter((g) => g.sesionId === sesionId).map(copia); },
-    async miRitmo(persona) {
-      const h = ajustes.get(`ritmo:${persona}`)?.historial || [];
+    async miRitmo(perfilId) {
+      const h = ajustes.get(`ritmo:${perfilId}`)?.historial || [];
       return {
         actual: h.length ? copia(h[h.length - 1]) : null,
         anterior: h.length > 1 ? copia(h[h.length - 2]) : null,
       };
     },
-    async guardarMiRitmo(persona, ritmo, fecha) {
-      const clave = `ritmo:${persona}`;
+    async guardarMiRitmo(perfilId, ritmo, fecha) {
+      const clave = `ritmo:${perfilId}`;
       const reg = ajustes.get(clave) || { clave, historial: [] };
       reg.historial.push({ ritmo, fecha });
       ajustes.set(clave, reg);
@@ -51,7 +63,7 @@ export function crearDatosMemoria() {
     async guardarAjuste(clave, valor) { ajustes.set(clave, { clave, valor: copia(valor) }); },
     async exportarJSON() {
       return copia({
-        version: 1, exportado: new Date().toISOString(), personas: [...personas].map((nombre) => ({ nombre })),
+        version: 2, exportado: new Date().toISOString(), perfiles: [],
         sesiones: [...sesiones.values()], segmentos, latidos, ajustes: [...ajustes.values()],
       });
     },

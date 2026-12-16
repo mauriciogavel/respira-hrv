@@ -89,11 +89,12 @@ export const claveEstimulo = (e) => (e?.blanco ? 'blanco' : `${e?.color?.hex ?? 
  * datos-memoria.js). `luz`: si la luz sale de esta pantalla.
  */
 export function crearSesionVas({
-  persona = '', datos, ahora = () => Date.now(), ritmo = RITMO_VAS, baseS = BASE_S, luz = true, id,
+  perfilId = null, persona = '', datos, ahora = () => Date.now(), ritmo = RITMO_VAS, baseS = BASE_S, luz = true, id,
 }) {
   const creada = ahora();
   const sesion = {
     id: id ?? `${new Date(creada).toISOString()}_vas`,
+    perfilId,
     persona,
     fecha: new Date(creada).toISOString(),
     tipo: 'vas',

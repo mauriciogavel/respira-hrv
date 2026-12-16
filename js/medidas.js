@@ -1,6 +1,7 @@
 // Medidas de forma del ritmo cardíaco (frenado, entropía muestral, DFA α1).
-// Solo importa de calc.js.
+// Importa de calc.js y de perfiles.js (sin DOM).
 import { coherencia } from './calc.js';
+import { mismoPerfil } from './perfiles.js';
 
 // Pares [rr_i, rr_i+1] donde ambos están aceptados y son vecinos en el arreglo original.
 export function paresConsecutivos(latidos) {
@@ -300,7 +301,7 @@ export function lineaBaseDe(sesiones, sesion, horas = 12) {
   let mejor = null;
   let tMejor = -Infinity;
   for (const s of sesiones || []) {
-    if (s.tipo !== 'linea-base' || s.parcial || !s.resumen || s.persona !== sesion.persona || s.id === sesion.id) continue;
+    if (s.tipo !== 'linea-base' || s.parcial || !s.resumen || !mismoPerfil(s, sesion) || s.id === sesion.id) continue;
     const t = Date.parse(s.fecha);
     if (!Number.isFinite(t) || t < ini || t >= fin) continue;
     if (t > tMejor) { mejor = s; tMejor = t; }

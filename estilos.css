@@ -544,3 +544,41 @@ body.vas-activo .barra .marca { color: rgba(244,243,241,.44); }
 .pchip small { font-size: 11px; font-weight: 600; opacity: .75; margin-top: 2px; }
 .pchip.on { background: #f4f3f1; color: #0b0b0c; }
 .vas-nota { margin: 10px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--fg3); text-align: center; }
+
+/* Perfiles */
+.chip-perfil { flex: 0 0 auto; max-width: 55%; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 44px; padding: 4px 12px 4px 4px;
+  border: 1px solid var(--borde); border-radius: 999px; background: var(--superficie); color: var(--texto); text-decoration: none; }
+.chip-perfil:focus-visible, .pf-elegir:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+.chip-perfil-texto { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
+.chip-perfil-nombre { font-weight: 600; font-size: .95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* con poco ancho se acorta el estado de la banda, no el nombre */
+.fila-banda .pildora-banda { flex: 0 1 auto; min-width: 0; }
+.fila-banda .pildora-banda .estado-banda { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fila-banda .pildora-banda .boton { flex: none; }
+.chip-perfil-sub { font-size: .75rem; color: var(--acento); }
+.avatar { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--acento); color: var(--acento-texto); font-weight: 700; font-size: 1rem; }
+.guarda-en { margin: 0; }
+.guarda-en strong { color: var(--texto); }
+.lista-perfiles, .lista-sesiones { display: flex; flex-direction: column; gap: 8px; }
+.fila-perfil { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 8px; background: var(--superficie);
+  border: 1px solid var(--borde); border-radius: var(--radio); }
+.fila-perfil.activo { border-color: var(--acento); }
+.pf-elegir { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0;
+  background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fila-perfil .insignia, #pe-en-uso .insignia { position: static; display: inline-block; vertical-align: middle; margin-left: 4px; }
+#pe-en-uso .insignia { margin: 0 6px 0 0; }
+.fila-sesion { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--superficie);
+  border: 1px solid var(--borde); border-radius: 14px; }
+.fila-sesion .acciones { display: flex; gap: 6px; flex: none; }
+.formulario { display: flex; flex-direction: column; gap: 6px; }
+.formulario .rotulo { margin-top: 6px; }
+.opcional { font-weight: 400; color: var(--tenue); text-transform: none; letter-spacing: 0; }
+.fila-campo { display: flex; align-items: center; gap: 10px; }
+.fila-campo .campo { flex: 1; }
+.fila-campo .nota { flex: none; margin: 0; }
+textarea.campo { resize: vertical; min-height: 84px; }
+#p-perfiles > .boton, #pe-borrar-caja .boton { width: 100%; }
+#dc-opciones { margin: 4px 0 14px; }
+.dialogo .botones { margin-top: 8px; }
+a.boton { text-decoration: none; }

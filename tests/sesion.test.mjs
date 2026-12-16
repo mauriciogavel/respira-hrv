@@ -47,7 +47,7 @@ const rngFijo = () => 0.3;
 function nueva(opts = {}) {
   const r = opts.reloj || reloj();
   const datos = opts.datos || datosFalsos();
-  const s = crearSesion({ tipo: 'color', minutos: 5, color: ROJO, ritmo: 6, persona: 'Mauro', datos, ahora: r.ahora, rng: rngFijo, ...opts.config });
+  const s = crearSesion({ tipo: 'color', minutos: 5, color: ROJO, ritmo: 6, perfilId: 'p-Mauro', persona: 'Mauro', datos, ahora: r.ahora, rng: rngFijo, ...opts.config });
   return { s, r, datos };
 }
 
@@ -393,7 +393,7 @@ test('ultimaLineaBase: la más reciente completa, sin contar la actual', () => {
 });
 
 test('filas de exportación de segmentos y latidos', () => {
-  const ses = { id: 's1', fecha: '2026-11-30T10:00:00Z', persona: 'Mauro', tipo: 'bloques' };
+  const ses = { id: 's1', fecha: '2026-11-30T10:00:00Z', perfilId: 'p-Mauro', persona: 'Mauro', tipo: 'bloques' };
   const g = { sesionId: 's1', inicio_s: 0, fin_s: 180, ritmo: 6, color: ROJO, etiqueta: 'Rojo', medir: true,
     metricas: { pulso: 70.44, rmssd: 30.06, coherencia: 55.5, amplitud: 8.123, n: 150 } };
   const f = filaSegmento(g, ses);
@@ -455,7 +455,7 @@ test('reconstruirPlan: el mismo plan que tenía la sesión, con el orden sortead
   ];
   for (const config of casos) {
     const rngRaro = (() => { let k = 0; return () => [0.9, 0.1, 0.5][k++ % 3]; })();
-    const s = crearSesion({ datos: datosFalsos(), persona: 'M', rng: rngRaro, ...config });
+    const s = crearSesion({ datos: datosFalsos(), perfilId: 'p-M', persona: 'M', rng: rngRaro, ...config });
     assert.deepEqual(reconstruirPlan(structuredClone(s.sesion)), s.plan, config.tipo);
   }
 });
@@ -543,32 +543,40 @@ test('demo: la sesión usa datos en memoria y nunca toca el almacén real', asyn
   const r = await ctx.s.fin;
   assert.equal(r.calibracion.guardado, true);
   assert.deepEqual(llamadas, []);
-  assert.equal((await memoria.miRitmo('Mauro')).actual.ritmo, 5.5);
-  assert.equal((await memoria.listarSesiones('Mauro'))[0].id, r.sesion.id);
+  assert.equal((await memoria.miRitmo('p-Mauro')).actual.ritmo, 5.5);
+  assert.equal((await memoria.listarSesiones('p-Mauro'))[0].id, r.sesion.id);
   assert.equal((await memoria.segmentosDe(r.sesion.id)).length, 5);
   assert.equal((await memoria.latidosDe(r.sesion.id)).length, ctx.s.latidos.length);
 });
 
 test('datos en memoria: misma interfaz que el almacén real', async () => {
   const m = crearDatosMemoria();
-  await m.guardarSesion({ id: 'a', persona: 'Ana', fecha: '2026-11-01T10:00:00Z' });
-  await m.guardarSesion({ id: 'b', persona: 'Ana', fecha: '2026-11-03T10:00:00Z' });
-  await m.guardarSesion({ id: 'c', persona: 'Luis', fecha: '2026-11-02T10:00:00Z' });
-  assert.deepEqual((await m.listarSesiones('Ana')).map((s) => s.id), ['b', 'a']);
+  await m.guardarSesion({ id: 'a', perfilId: 'p-Ana', persona: 'Ana', fecha: '2026-11-01T10:00:00Z' });
+  await m.guardarSesion({ id: 'b', perfilId: 'p-Ana', persona: 'Ana', fecha: '2026-11-03T10:00:00Z' });
+  await m.guardarSesion({ id: 'c', perfilId: 'p-Luis', persona: 'Luis', fecha: '2026-11-02T10:00:00Z' });
+  assert.deepEqual((await m.listarSesiones('p-Ana')).map((s) => s.id), ['b', 'a']);
   assert.equal((await m.listarTodas()).length, 3);
-  assert.deepEqual((await m.listarPersonas()).sort(), ['Ana', 'Luis']);
+  assert.deepEqual(await m.listarSesiones(''), []); // sin perfil: ninguna, nunca todas
+  await assert.rejects(m.guardarSesion({ id: 'z', persona: 'Ana' }), /no tiene perfil/);
+  await m.moverSesion('c', { id: 'p-Ana', nombre: 'Ana' });
+  assert.deepEqual((await m.listarSesiones('p-Ana')).map((s) => s.id), ['b', 'c', 'a']);
+  assert.equal((await m.listarSesiones('p-Ana'))[1].persona, 'Ana');
+  await m.moverSesion('c', { id: 'p-Luis', nombre: 'Luis' });
   await m.agregarLatidos('a', [{ t: 1, rr: 900 }]);
   assert.deepEqual(await m.latidosDe('a'), [{ t: 1, rr: 900, sesionId: 'a' }]);
-  await m.guardarMiRitmo('Ana', 6, 'f1');
-  await m.guardarMiRitmo('Ana', 5.5, 'f2');
-  assert.deepEqual(await m.miRitmo('Ana'), { actual: { ritmo: 5.5, fecha: 'f2' }, anterior: { ritmo: 6, fecha: 'f1' } });
-  assert.deepEqual(await m.miRitmo('Luis'), { actual: null, anterior: null });
+  await m.guardarMiRitmo('p-Ana', 6, 'f1');
+  await m.guardarMiRitmo('p-Ana', 5.5, 'f2');
+  assert.deepEqual(await m.miRitmo('p-Ana'), { actual: { ritmo: 5.5, fecha: 'f2' }, anterior: { ritmo: 6, fecha: 'f1' } });
+  assert.deepEqual(await m.miRitmo('p-Luis'), { actual: null, anterior: null });
   assert.equal(await m.leerAjuste('x', 3), 3);
   await m.guardarAjuste('x', 4);
   assert.equal(await m.leerAjuste('x', 3), 4);
-  const s = (await m.listarSesiones('Ana'))[0];
+  const s = (await m.listarSesiones('p-Ana'))[0];
   s.persona = 'cambiada';
-  assert.equal((await m.listarSesiones('Ana'))[0].persona, 'Ana'); // devuelve copias
+  assert.equal((await m.listarSesiones('p-Ana'))[0].persona, 'Ana'); // devuelve copias
+  await m.borrarSesion('a');
+  assert.deepEqual((await m.listarSesiones('p-Ana')).map((s) => s.id), ['b']);
+  assert.deepEqual(await m.latidosDe('a'), []);
 });
 
 // --- medidas nuevas (versión 2) ---------------------------------------------------
@@ -683,7 +691,7 @@ test('bloques v2: la frenada al aparecer cada color queda como respuesta «frena
 test('fin: métricas nuevas por segmento, resumen con medidas, distracciones y reserva vagal', async () => {
   const datos = datosFalsos();
   datos.listarSesiones = async () => [{
-    id: 'lb', persona: 'Mauro', tipo: 'linea-base', parcial: false,
+    id: 'lb', perfilId: 'p-Mauro', persona: 'Mauro', tipo: 'linea-base', parcial: false,
     fecha: new Date(1_700_000_000_000 - 3600e3).toISOString(), resumen: { rmssd: 20 },
   }];
   const ctx = nueva({ datos });
@@ -747,7 +755,7 @@ function sesionBloquesVieja() {
     t += rr / 1000;
     lat.push({ sesionId: 'v', t, rr, aceptado: true, pulso: Math.round(60000 / rr) });
   }
-  const ses = { id: 'v', persona: 'Mauro', fecha: '2026-11-30T10:00:00.000Z', tipo: 'bloques', color: null,
+  const ses = { id: 'v', perfilId: 'p-Mauro', persona: 'Mauro', fecha: '2026-11-30T10:00:00.000Z', tipo: 'bloques', color: null,
     colores: [AZUL, ROJO], ritmo: 6, adaptativo: false, minutosPlan: 7, minutos: 0, parcial: true, enCurso: true,
     coherenciasPorSegundo: [], huecos: [], cambiosRitmo: [], resumen: null };
   return { ses, lat };
@@ -849,14 +857,14 @@ async function almacenViejo() {
   const datos = crearDatosMemoria();
   const lat1 = latidosViejos(380);
   const t1 = lat1.at(-1).t;
-  const s1 = { id: 'lb', persona: 'M', fecha: '2026-11-30T08:00:00', tipo: 'linea-base', minutos: 5, minutosPlan: 5, ritmo: 6,
+  const s1 = { id: 'lb', perfilId: 'p-M', persona: 'M', fecha: '2026-11-30T08:00:00', tipo: 'linea-base', minutos: 5, minutosPlan: 5, ritmo: 6,
     parcial: false, coherenciasPorSegundo: [60, 70, 80], duracion_s: 300 };
   s1.resumen = resumenSesion(s1, lat1, []);
   const lat2 = latidosViejos(300);
-  const s2 = { id: 'bl', persona: 'M', fecha: '2026-11-30T09:00:00', tipo: 'bloques', colores: [ROJO, AZUL], ritmo: 6,
+  const s2 = { id: 'bl', perfilId: 'p-M', persona: 'M', fecha: '2026-11-30T09:00:00', tipo: 'bloques', colores: [ROJO, AZUL], ritmo: 6,
     parcial: false, coherenciasPorSegundo: [50, 60], duracion_s: 600 };
   s2.resumen = resumenSesion(s2, lat2, []);
-  const en = { id: 'ec', persona: 'M', fecha: '2026-11-30T10:00:00', tipo: 'linea-base', enCurso: true, minutosPlan: 5 };
+  const en = { id: 'ec', perfilId: 'p-M', persona: 'M', fecha: '2026-11-30T10:00:00', tipo: 'linea-base', enCurso: true, minutosPlan: 5 };
   for (const s of [s1, s2, en]) await datos.guardarSesion(s);
   await datos.agregarLatidos('lb', lat1);
   await datos.agregarLatidos('bl', lat2);
@@ -1098,7 +1106,7 @@ async function correrConDemo(config) {
   const datos = datosFalsos();
   let demo = null;
   try {
-    const s = crearSesion({ persona: 'Mauro', datos, rng: rngFijo, ...config });
+    const s = crearSesion({ perfilId: 'p-Mauro', persona: 'Mauro', datos, rng: rngFijo, ...config });
     s.iniciar();
     let semilla = 777;
     const rng = () => { semilla = (semilla * 1664525 + 1013904223) % 4294967296; return (semilla + 1) / 4294967297; };
