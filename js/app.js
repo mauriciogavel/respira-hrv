@@ -936,7 +936,6 @@ async function mostrar() {
 
   if (ruta === 'inicio') await pintarInicio();
   else if (ruta === 'sesion') pantallaSesion.mostrar();
-  else if (ruta === 'fin') await pantallaSesion.mostrarFin(app.resultado);
   else if (ruta === 'tendencia') await pantallaTendencia.mostrar();
   else if (ruta === 'vas') pantallaVas.mostrar();
   else if (ruta === 'fin') {
