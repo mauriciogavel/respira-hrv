@@ -42,6 +42,7 @@ export const NOMBRES_TIPO = {
   programa: 'Programa',
   chequeo: 'Chequeo diario',
   vas: 'Prueba VAS',
+  noche: 'Noche',
 };
 
 /** Cómo poner el frío en la cara: se lee antes de empezar (durante el reto no se ve la pantalla). */

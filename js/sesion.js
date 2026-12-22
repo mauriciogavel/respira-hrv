@@ -23,7 +23,7 @@ const MARGEN_CALIBRACION = 0.25;
 const COBERTURA_MIN = 0.8;    // menos tiempo con latidos aceptados → la sesión queda incompleta
 const RITMOS_MIN_CALIBRACION = 4; // de los 5 ritmos, cuántos deben tener coherencia
 const ALTA_SEGUIDOS = 10;     // coherencia alta en vivo (umbral del nivel de reto) durante estos segundos seguidos
-const VERSION_METRICAS = 2;
+export const VERSION_METRICAS = 2;
 const VERSION_PLAN = 2;
 
 const tresDecimales = (x) => Math.round(x * 1000) / 1000;

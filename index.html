@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0e1519">
   <meta name="color-scheme" content="dark">
   <meta name="description" content="Respiración guiada y coherencia del corazón, para relajarte.">
-  <title>Respira</title>
+  <title>Samay</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="iconos/icono-192.png" type="image/png">
   <link rel="apple-touch-icon" href="iconos/icono-192.png">
@@ -17,7 +17,7 @@
 </head>
 <body>
   <header class="barra">
-    <h1 class="marca">Respira</h1>
+    <h1 class="marca"><svg class="marca-onda" viewBox="-12 -6 388 92" aria-hidden="true"><path d="M0 40 C62 0 134 0 182 40 S302 80 364 40" fill="none" stroke="#5FA3B8" stroke-width="20" stroke-linecap="round"/><circle cx="182" cy="40" r="26" fill="#EF6A2C"/></svg><span>Samay</span></h1>
     <span id="etiqueta-demo" class="etiqueta-demo" hidden>DEMO</span>
   </header>
 
@@ -52,6 +52,15 @@
           <div id="ini-chequeo-nota" class="nota">Aún no lo hiciste hoy</div>
         </div>
         <button id="btn-chequeo" class="boton principal chico" type="button">Medir</button>
+      </div>
+
+      <!-- solo en la APK: grabar toda la noche con la pantalla apagada -->
+      <div class="tarjeta fila-chequeo" id="ini-noche" hidden>
+        <div>
+          <div class="titulo-fila">Noche</div>
+          <div id="ini-noche-nota" class="nota"></div>
+        </div>
+        <button id="btn-noche" class="boton principal chico" type="button">Grabar</button>
       </div>
 
       <h2 class="titulo-seccion rotulo-seccion">Respirar</h2>

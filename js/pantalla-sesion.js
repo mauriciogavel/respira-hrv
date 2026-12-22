@@ -1,6 +1,7 @@
 // Pantallas Sesión (círculo de la guía y curva del pulso) y Fin de sesión.
 import { ultimaLineaBase } from './sesion.js';
 import { lineaBaseDe } from './medidas.js';
+import { htmlNoche } from './pantalla-noche.js';
 import { $, fmtNum, fmtEntero, fmtFecha, fmtReloj, esc, rgbDeHex, NOMBRES_TIPO, FRIO_COMO } from './util.js';
 import { htmlMasMedidas, htmlRecuperacion, htmlInterocepcion, textoSugerencia, tituloFin, avisoFin } from './fin-medidas.js';
 import { pitido, prepararAudio, campana, vibrarFase, binaural, pararBinaural, tonoCoherencia } from './sonido.js';
@@ -666,6 +667,7 @@ export function crearPantallaSesion(app) {
       return;
     }
     const s = r.sesion;
+    if (s.tipo === 'noche') { cont.innerHTML = htmlNoche(s); return; }
     // Sueño terminado: la pantalla sigue oscura hasta que la toques
     if (s.tipo === 'programa' && PROGRAMAS[s.programa]?.apagaAlFinal && !s.parcial && veloVisto !== s.id) {
       veloVisto = s.id;

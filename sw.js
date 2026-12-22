@@ -1,6 +1,6 @@
 // Service worker: guarda la app para que abra sin internet (primero la caché).
 // Al cambiar cualquier archivo de la app, subir la versión de CACHE.
-const CACHE = 'respira-hrv-v19';
+const CACHE = 'respira-hrv-v21';
 const ARCHIVOS = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const ARCHIVOS = [
   './manifest.webmanifest',
   './iconos/icono-192.png',
   './iconos/icono-512.png',
+  './fuentes/fraunces-latin-600-normal.woff2',
   './js/app.js',
   './js/adaptativo.js',
   './js/alinear.js',
@@ -28,6 +29,9 @@ const ARCHIVOS = [
   './js/perfiles.js',
   './js/pantalla-comparar.js',
   './js/pantalla-perfiles.js',
+  './js/noche.js',
+  './js/pantalla-noche.js',
+  './js/ble-nativo.js',
   './js/pantalla-sesion.js',
   './js/pantalla-tendencia.js',
   './js/pantalla-vas.js',

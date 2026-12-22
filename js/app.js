@@ -17,6 +17,8 @@ import { $, fmtNum, fmtFecha, esc, FRIO_COMO } from './util.js';
 import { crearSesionVas, filasPasadas, columnasPasadas } from './vas.js';
 import { crearPantallaVas } from './pantalla-vas.js';
 import { crearPantallaPerfiles, inicial } from './pantalla-perfiles.js';
+import { crearPantallaNoche } from './pantalla-noche.js';
+import { esNativo, banda } from './ble-nativo.js';
 import {
   PROGRAMAS, MINUTOS_PROGRAMA, SOLFEGGIO, ESTIMULOS_POR_DEFECTO, normalizarEstimulos,
   estimulosDeSesion, bandaHz,
@@ -367,11 +369,12 @@ async function pintarInicio() {
   pintarPerfil();
   pintarBanda();
   pintarEleccion();
-  await Promise.all([cargarMiRitmo(), pintarChequeoHoy()]);
+  await Promise.all([cargarMiRitmo(), pintarChequeoHoy(), pantallaNoche?.pintar()]);
 }
 
 function mensajeErrorBanda(e) {
   if (e?.name === 'NotFoundError') return 'No se eligió ninguna banda.';
+  if (esNativo() && e?.message) return e.message; // en la APK los mensajes ya vienen en español
   if (e?.message && /^Este navegador/.test(e.message)) return e.message;
   return 'No se pudo conectar con la banda.';
 }
@@ -414,7 +417,9 @@ async function conectar() {
     app.bandaConectada = false;
     app.estadoBanda = mensajeErrorBanda(e);
     if (e?.name !== 'NotFoundError' && !/^Este navegador/.test(e?.message || '')) {
-      ayuda.textContent = 'Revisa que la banda esté puesta con los electrodos húmedos y que el Bluetooth esté activo. '
+      ayuda.textContent = esNativo()
+        ? 'Revisa que la banda esté puesta con los electrodos húmedos y que el Bluetooth esté activo.'
+        : 'Revisa que la banda esté puesta con los electrodos húmedos y que el Bluetooth esté activo. '
         + 'En Android 12 o más nuevo, Chrome necesita el permiso de «Dispositivos cercanos»; en versiones anteriores, la ubicación debe estar activada.';
       ayuda.hidden = false;
     }
@@ -888,6 +893,7 @@ let pantallaComparar;
 let pantallaTendencia;
 let pantallaVas;
 let pantallaPerfiles;
+let pantallaNoche;
 
 function activarDemoDireccion() {
   app.demoDireccion = true;
@@ -984,6 +990,11 @@ async function arrancar() {
   pantallaTendencia = crearPantallaTendencia(app, datosVista);
   pantallaVas = crearPantallaVas(app);
   pantallaPerfiles = crearPantallaPerfiles(app, { activar: activarPerfil, alBorrarActivo: alBorrarPerfilActivo });
+  pantallaNoche = crearPantallaNoche(app, {
+    conectar: () => (app.banda ? null : conectar()),
+    hayPerfil,
+    mostrarResultado: (r) => { app.resultado = r; location.hash = '#fin'; },
+  });
   prepararInicio();
   prepararAjustes();
   $('btn-fin-inicio').addEventListener('click', () => { location.hash = '#inicio'; });
@@ -1008,7 +1019,11 @@ async function arrancar() {
   if (app.perfil) marcarUso();
   await mostrar();
 
-  if ('serviceWorker' in navigator) {
+  if (esNativo()) {
+    // la APK trae sus archivos adentro: no hace falta el modo sin conexión. Si el servicio nativo
+    // ya tiene la banda (por ejemplo, grabando la noche), la página se vuelve a enganchar.
+    banda('estado').then((e) => { if (e.activa && !app.banda) conectar(); }).catch(() => {});
+  } else if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Sin modo sin conexión:', e));
   }
 }

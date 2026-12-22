@@ -1,11 +1,13 @@
 // Conexión a una banda de pulso por Web Bluetooth (servicio heart_rate).
 import { parsearHR } from './calc.js';
+import { esNativo, conectarBandaNativa } from './ble-nativo.js';
 
 const MAX_REINTENTOS = 5;      // fuera de una sesión
 const ESPERA_MS = 3000;
 const ESPERA_MAX_MS = 15000;   // durante una sesión: 3 → 6 → 12 → 15 s, sin límite de intentos
 
 export async function conectarBanda({ onLatidos, onEstado }) {
+  if (esNativo()) return conectarBandaNativa({ onLatidos, onEstado }); // en la APK
   if (!navigator.bluetooth) {
     throw new Error('Este navegador no tiene Bluetooth. Usa Chrome en Android.');
   }
